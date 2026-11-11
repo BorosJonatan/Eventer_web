@@ -1,4 +1,4 @@
-import { Link, Route, Routes } from 'react-router'
+import { Link, Route, Routes } from 'react-router';
 
 export default function App() {
   return (
@@ -7,5 +7,5 @@ export default function App() {
         <Route path="/" element={<div>Kezdőlap</div>} />
       </Routes>
     </>
-  )
+  );
 }
