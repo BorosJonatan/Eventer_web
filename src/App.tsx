@@ -1,4 +1,4 @@
-import { Link, Route, Routes } from 'react-router';
+import { Route, Routes } from 'react-router';
 
 export default function App() {
   return (
