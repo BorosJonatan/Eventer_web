@@ -6,7 +6,9 @@ A tervezett backend Laravel, a webes hitelesítés Laravel Sanctum cookie- és s
 
 ## Indítás és ellenőrzés
 
-A CI Node 24-et használ. A helyi Node-verzió még nincs projektfájlban rögzítve.
+A helyben ellenőrzött környezet Node.js **24.15.0**, npm **11.12.1**.
+A Node-verziót a `.nvmrc` rögzíti, a támogatott 24-es verzióágat a `package.json`
+`engines` mezője jelzi. A CI is a `.nvmrc` alapján választ Node-verziót.
 
 ```powershell
 npm ci
@@ -16,11 +18,28 @@ npm run dev
 ```powershell
 npm run lint
 npm run build
-npx vitest run
+npm run test:run
 ```
 
 Az `npm test` figyelő módban futtatja a unit- és komponensteszteket.
 A build TypeScript-ellenőrzést is végez. A Vitest csak a `src` alatti teszteket gyűjti.
+
+A reprodukálható telepítéshez használd az `npm ci` parancsot: ez a verziókezelt
+`package-lock.json` pontos verzióit telepíti.
+
+### Biztonsági függőségjavítások (2026. november 12.)
+
+- Vitest: `3.2.7` → `4.1.12`, a javított 4.1-es ágon maradva. Ez javítja a mocker
+  sérülékenységeit, és eltávolítja a sérülékeny Tinypool-függőséget.
+- A `minimatch@>=7.0.0 <11.0.1` függőségeket célzott npm `overrides` beállítás
+  cseréli `11.0.1`-re. Erre az ESLint és a TypeScript-ESLint függőségei miatt van
+  szükség; eltávolítható, ha ezek már maguktól is javított minimatch-verziót kérnek.
+- A többi közvetlen függőség verziótartománya változatlan.
+
+A javítások háttere: [Vitest mocker](https://github.com/advisories/GHSA-qxg6-89mg-rqv8),
+[Tinypool](https://github.com/tinylibs/tinypool/security/advisories/GHSA-85c8-ppgw-ccpr),
+[minimatch](https://github.com/isaacs/minimatch/security/advisories/GHSA-g3hv-75wg-m249).
+A jelenlegi biztonsági állapot az `npm audit` paranccsal ellenőrizhető.
 
 A fejlesztői szerver futása mellett, a Vite által kiírt címmel:
 
