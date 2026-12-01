@@ -12,11 +12,22 @@
   </head>
   <body>
     <a class="skip-link" href="#main">Ugrás a tartalomhoz</a>
+    <header class="mobile-header">
+      <button id="menu-toggle" class="menu-toggle" type="button" aria-controls="mobile-menu" aria-expanded="false" aria-haspopup="dialog">
+        <span class="menu-toggle-icon" aria-hidden="true"></span>
+        Menü
+      </button>
+      <a class="brand" href="#felfedezes" aria-label="Eventer kezdőoldal">
+        <img src="logo.svg" alt="" width="26" height="26">
+        <span>Eventer</span>
+      </a>
+    </header>
     <aside class="sidebar">
       <a class="brand" href="#felfedezes" aria-label="Eventer kezdőoldal">
         <img src="logo.svg" alt="" width="33" height="33">
         <span>Eventer</span>
       </a>
+      <button id="menu-close" class="menu-close" type="button" aria-label="Menü bezárása" autofocus>×</button>
       <fieldset class="mode-switch">
         <legend>Demónézet</legend>
         <div>
@@ -30,6 +41,7 @@
         <a class="profile" href="#nezet/profil"></a>
       </div>
     </aside>
+    <dialog id="mobile-menu" class="menu-drawer" aria-label="Főmenü"></dialog>
     <main id="main" class="workspace" tabindex="-1"></main>
     <dialog id="registration" aria-labelledby="registration-title">
       <form method="dialog">

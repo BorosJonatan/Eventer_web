@@ -49,6 +49,10 @@ function icon(name, className = '') {
 
 const main = document.querySelector('main');
 const navigation = document.querySelector('#nav');
+const sidebar = document.querySelector('.sidebar');
+const menuToggle = document.querySelector('#menu-toggle');
+const menuDialog = document.querySelector('#mobile-menu');
+const mobileLayout = window.matchMedia('(max-width: 760px)');
 const registration = document.querySelector('#registration');
 const announcement = document.querySelector('#announcement');
 const filters = { search: '', month: '', city: '' };
@@ -250,7 +254,7 @@ function notifications() {
 
 function renderNavigation(activeHref) {
   const profile = modes[mode];
-  document.querySelector('.brand').href = profile.home;
+  document.querySelectorAll('.brand').forEach(brand => { brand.href = profile.home; });
   document.querySelectorAll('[data-mode]').forEach(button => {
     button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
   });
@@ -294,6 +298,39 @@ function render(moveFocus = false) {
   }
 }
 
+function syncMenuLayout() {
+  if (mobileLayout.matches) {
+    menuDialog.append(sidebar);
+    return;
+  }
+
+  if (menuDialog.open) menuDialog.close();
+  menuDialog.before(sidebar);
+}
+
+menuToggle.addEventListener('click', () => {
+  menuDialog.showModal();
+  menuToggle.setAttribute('aria-expanded', 'true');
+});
+
+document.querySelector('#menu-close').addEventListener('click', () => menuDialog.close());
+menuDialog.addEventListener('click', event => {
+  if (event.target === menuDialog) menuDialog.close();
+});
+menuDialog.addEventListener('close', () => {
+  menuToggle.setAttribute('aria-expanded', String(menuDialog.open));
+});
+
+sidebar.addEventListener('click', event => {
+  const link = event.target.closest('a[href^="#"]');
+  if (menuDialog.open && link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    menuDialog.close();
+  }
+});
+
+mobileLayout.addEventListener('change', syncMenuLayout);
+syncMenuLayout();
+
 document.querySelector('.mode-switch').addEventListener('click', event => {
   const next = event.target.closest('button[data-mode]')?.dataset.mode;
   if (next && next !== mode) location.hash = modes[next].home;
@@ -325,5 +362,8 @@ document.querySelector('.skip-link').addEventListener('click', event => {
   event.preventDefault();
   main.focus();
 });
-window.addEventListener('hashchange', () => render(true));
+window.addEventListener('hashchange', () => {
+  if (menuDialog.open) menuDialog.close();
+  render(true);
+});
 render();

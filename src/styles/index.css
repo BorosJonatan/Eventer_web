@@ -1,1 +1,68 @@
 @import 'tailwindcss';
+
+@theme {
+  --color-brand: #2d5267;
+  --color-brand-dark: #213f51;
+  --color-brand-soft: #dce7ed;
+  --color-canvas: #f6f4f1;
+  --color-surface: #ffffffb8;
+  --color-ink: #222d34;
+  --color-muted: #54616a;
+  --color-line: #23374520;
+  --color-scroll-thumb: #667983;
+  --color-success-soft: #e4f0ea;
+  --color-success-ink: #265045;
+  --color-warning-soft: #f7ecda;
+  --color-warning-ink: #6f451e;
+  --color-error-soft: #fae9e7;
+  --color-error-ink: #7c3335;
+
+  --font-sans: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --radius-control: 12px;
+  --radius-panel: 21px;
+}
+
+@layer base {
+  @media (forced-colors: none) {
+    html {
+      scrollbar-color: var(--color-scroll-thumb) transparent;
+    }
+  }
+
+  body {
+    @apply min-h-dvh bg-canvas font-sans text-ink;
+    background-image:
+      radial-gradient(ellipse at 8% 12%, #dae5d3b3, transparent 62%),
+      radial-gradient(ellipse at 96% 80%, #f6c39c73, transparent 64%);
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-4 outline-brand;
+  }
+}
+
+@layer components {
+  .btn-primary,
+  .btn-secondary {
+    @apply inline-flex min-h-[45px] cursor-pointer items-center justify-center gap-[9px]
+      rounded-control border px-[17px] py-[11px] text-center font-medium
+      disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-primary {
+    @apply border-transparent bg-brand text-white hover:not-disabled:bg-brand-dark;
+  }
+
+  .btn-secondary {
+    @apply border-line bg-surface text-brand-dark hover:not-disabled:bg-white;
+  }
+
+  .field-control {
+    @apply min-h-[43px] w-full rounded-control border border-muted/70 bg-white/75 px-3 py-2.5
+      placeholder:text-muted focus-visible:outline-offset-2 disabled:bg-canvas;
+  }
+
+  textarea.field-control {
+    scrollbar-width: thin;
+  }
+}
