@@ -5,12 +5,12 @@ import { StatusBadge } from '../ui/StatusBadge';
 
 const dateFormatter = new Intl.DateTimeFormat('hu-HU', {
   dateStyle: 'long',
-  timeZone: 'UTC',
+  timeZone: 'Europe/Budapest',
 });
 
 type EventCardProps = {
   name: string;
-  date: string; // YYYY-MM-DD
+  date: string; // ISO date or date-time
   location: string;
   cover?: { src: string; alt?: string };
   status?: {

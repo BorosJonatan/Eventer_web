@@ -2,7 +2,7 @@
 
 Rendezvényszervező és rendezvénylebonyolító platform reszponzív webes kliense.
 React + TypeScript + Vite, React Router, TanStack Query és Tailwind CSS alapokon.
-A tervezett backend Laravel, a webes hitelesítés Laravel Sanctum cookie- és sessionalapú megoldásával történik.
+Az API-szerződés a [közös OpenAPI](https://drive.google.com/file/d/1nYhMHV8zCdeI9fAf4qSrTwCct4Fin_71/view) fájlban található.
 
 ## Indítás és ellenőrzés
 
@@ -14,6 +14,12 @@ A Node-verziót a `.nvmrc` rögzíti, a támogatott 24-es verzióágat a `packag
 npm ci
 npm run dev
 ```
+
+A kezdőlapon a nyilvános eseménykereső a Vite-ba épített `GET /api/events`
+mock végpontról tölt be mintaadatokat. Ha a valódi API-t teszteled, állítsd
+be a `.env.local` fájlban az `EVENTER_API_TARGET=http://localhost:8000`
+változót a backend címére, majd indítsd újra a Vite-ot. Ekkor a Vite a backendnek
+továbbítja az `/api` kéréseket. A telepített kliens a saját originjén várja az `/api`-t.
 
 ```powershell
 npm run lint
@@ -60,18 +66,10 @@ Az `e2e/example.spec.ts` megőrzött mintateszt, külső weboldalt használ.
 - `src/styles/`: globális stílusok.
 - `src/assets/`: importált erőforrások; `public/`: közvetlen URL-en elért fájlok.
 - `src/test/`: tesztbeállítások és a megőrzött Counter tesztpélda.
-- `mock-api/`: helyi mock HTTP-szerver előkészített helye; még nem futtatható.
+- `mock-api/`: helyi HTTP-mock és mintaesemények.
 - `e2e/`: Playwright-tesztek és későbbi közös fixture-ök.
-- `docs/`: struktúraleírás, fejlesztési előkészítés és a forrásdokumentum.
-
-Részletek: [Mappaszerkezet](docs/project-structure.md).
-
-Következő lépések, szükséges eszközök és nyitott kérdések: [Fejlesztési előkészítés](docs/development-plan.md).
-
-Forrás: [Mesterremek felületek és menük](docs/reference/Mesterremek_feluletek_es_menuk.pdf).
 
 ## Jelenlegi állapot
 
-A mappaszerkezet a PDF webes MVP-moduljait követi. Az üres mappákat `.gitkeep` őrzi meg Gitben.
-Új oldalak, üzleti funkciók és mock API-végpontok még nem készültek.
-A meglévő alkalmazás viselkedése megmaradt; az App és a globális stíluslap rendezett helyre került.
+A kezdőlapon vendégként lehet nyilvános eseményekre keresni. A regisztráció és
+a bejelentkezés útvonala elő van készítve. Az arculati előnézet az `/arculat` útvonalon érhető el.
