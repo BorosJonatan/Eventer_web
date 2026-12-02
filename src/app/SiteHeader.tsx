@@ -1,0 +1,35 @@
+import { Link } from 'react-router';
+
+import eventerLogo from '../../eventer-arculati-demo/dist/logo.svg';
+
+export function SiteHeader() {
+  return (
+    <>
+      <a
+        href="#tartalom"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-10 focus:bg-white focus:p-3"
+      >
+        Ugrás a tartalomra
+      </a>
+      <header className="border-b border-line bg-surface">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-5 gap-y-3 px-5 py-4 sm:px-8">
+          <Link
+            to="/"
+            className="flex items-center gap-2.5 text-xl font-bold text-brand-dark"
+          >
+            <img src={eventerLogo} alt="" width="29" height="33" />
+            Eventer
+          </Link>
+          <nav aria-label="Fiók" className="flex flex-wrap gap-2 sm:gap-3">
+            <Link to="/bejelentkezes" className="btn-secondary text-sm">
+              Bejelentkezés
+            </Link>
+            <Link to="/regisztracio" className="btn-primary text-sm">
+              Regisztráció
+            </Link>
+          </nav>
+        </div>
+      </header>
+    </>
+  );
+}

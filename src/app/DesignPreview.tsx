@@ -65,7 +65,12 @@ export function DesignPreview() {
   }
 
   return (
-    <main lang="hu" className="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-16">
+    <main
+      id="tartalom"
+      tabIndex={-1}
+      lang="hu"
+      className="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-16"
+    >
       <header className="mb-8">
         <h1 className="text-4xl font-light tracking-tight sm:text-5xl">
           Eventer arculat

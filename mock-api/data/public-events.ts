@@ -1,4 +1,8 @@
-import type { EventListItem } from '../../src/features/events/types.ts';
+import type { EventPublic } from '../../src/features/events/types.ts';
+
+type MockPublicEvent = Omit<EventPublic, 'registration'> & {
+  registration: Omit<EventPublic['registration'], 'phase'>;
+};
 
 function eventTime(daysAhead: number, hour: number) {
   const date = new Date();
@@ -7,7 +11,7 @@ function eventTime(daysAhead: number, hour: number) {
   return date.toISOString();
 }
 
-export const publicEvents: EventListItem[] = [
+export const publicEvents: MockPublicEvent[] = [
   {
     id: 'kreativ-napok',
     name: 'Kreatív Napok',
@@ -17,6 +21,11 @@ export const publicEvents: EventListItem[] = [
     status: 'published',
     pricing: 'free',
     coverImageUrl: '/mock-covers/kreativ-napok.jpg',
+    description:
+      'Egész napos alkotói találkozó műhelyekkel és beszélgetésekkel.',
+    contactEmail: 'kreativ-napok@example.com',
+    registration: { opensAt: eventTime(-7, 8), deadlineAt: eventTime(7, 8) },
+    seminarsEnabled: true,
   },
   {
     id: 'design-workshop',
@@ -27,6 +36,11 @@ export const publicEvents: EventListItem[] = [
     status: 'published',
     pricing: 'paid',
     coverImageUrl: '/mock-covers/design-workshop.jpg',
+    description:
+      'Gyakorlati workshop tervezőknek és a design iránt érdeklődőknek.',
+    contactEmail: 'design-workshop@example.com',
+    registration: { opensAt: eventTime(7, 9), deadlineAt: eventTime(14, 9) },
+    seminarsEnabled: false,
   },
   {
     id: 'varosi-forum',
@@ -37,5 +51,8 @@ export const publicEvents: EventListItem[] = [
     status: 'cancelled',
     pricing: 'free',
     coverImageUrl: '/mock-covers/varosi-forum.jpg',
+    contactEmail: 'varosi-forum@example.com',
+    registration: { opensAt: eventTime(-7, 14), deadlineAt: eventTime(21, 14) },
+    seminarsEnabled: false,
   },
 ];
