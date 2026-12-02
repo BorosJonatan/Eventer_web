@@ -1,8 +1,12 @@
 import { readFile } from 'node:fs/promises';
+import type { ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import type { Connect, Plugin } from 'vite';
 
-import type { EventList } from '../../src/features/events/types.ts';
+import type {
+  EventList,
+  EventPublic,
+} from '../../src/features/events/types.ts';
 import { publicEvents } from '../data/public-events.ts';
 
 const dateInBudapest = new Intl.DateTimeFormat('sv-SE', {
@@ -73,7 +77,29 @@ function listEvents(params: URLSearchParams): EventList | undefined {
     cursor === null ? 0 : matches.findIndex((event) => event.id === cursor) + 1;
   if (cursor !== null && offset === 0) return;
 
-  const items = matches.slice(offset, offset + limit);
+  const items = matches
+    .slice(offset, offset + limit)
+    .map(
+      ({
+        id,
+        name,
+        startsAt,
+        endsAt,
+        location,
+        status,
+        pricing,
+        coverImageUrl,
+      }) => ({
+        id,
+        name,
+        startsAt,
+        endsAt,
+        location,
+        status,
+        pricing,
+        coverImageUrl,
+      }),
+    );
   return {
     items,
     pagination: {
@@ -82,6 +108,34 @@ function listEvents(params: URLSearchParams): EventList | undefined {
         offset + limit < matches.length ? (items.at(-1)?.id ?? null) : null,
     },
   };
+}
+
+function sendJson(response: ServerResponse, status: number, body: unknown) {
+  response.statusCode = status;
+  response.setHeader('Content-Type', 'application/json; charset=utf-8');
+  response.setHeader('Cache-Control', 'no-store');
+  response.setHeader('X-Eventer-Mock', 'true');
+  response.end(JSON.stringify(body));
+}
+
+function getEventDetail(eventId: string): EventPublic | undefined {
+  const event = publicEvents.find(({ id }) => id === eventId);
+  if (!event) return;
+
+  const now = Date.now();
+  const { opensAt, deadlineAt } = event.registration;
+  const status =
+    event.status === 'published' && now >= Date.parse(event.endsAt)
+      ? 'ended'
+      : event.status;
+  const phase =
+    status !== 'published' || now >= Date.parse(deadlineAt)
+      ? 'closed'
+      : now < Date.parse(opensAt)
+        ? 'scheduled'
+        : 'open';
+
+  return { ...event, status, registration: { opensAt, deadlineAt, phase } };
 }
 
 export function publicEventsMock(): Plugin {
@@ -95,19 +149,37 @@ export function publicEventsMock(): Plugin {
       const url = new URL(request.url ?? '/', 'http://localhost');
       if (url.pathname === '/api/events') {
         const events = listEvents(url.searchParams);
-        response.statusCode = events ? 200 : 400;
-        response.setHeader('Content-Type', 'application/json; charset=utf-8');
-        response.setHeader('Cache-Control', 'no-store');
-        response.setHeader('X-Eventer-Mock', 'true');
-        response.end(
-          JSON.stringify(
-            events ?? {
-              code: 'invalid_request',
-              message: 'Érvénytelen keresési paraméter.',
-            },
-          ),
+        return sendJson(
+          response,
+          events ? 200 : 400,
+          events ?? {
+            code: 'invalid_request',
+            message: 'Érvénytelen keresési paraméter.',
+          },
         );
-        return;
+      }
+
+      const eventPath = /^\/api\/events\/([^/]+)$/.exec(url.pathname);
+      if (eventPath) {
+        let eventId: string;
+        try {
+          eventId = decodeURIComponent(eventPath[1]);
+        } catch {
+          return sendJson(response, 400, {
+            code: 'invalid_request',
+            message: 'Érvénytelen eseményazonosító.',
+          });
+        }
+
+        const event = getEventDetail(eventId);
+        return sendJson(
+          response,
+          event ? 200 : 404,
+          event ?? {
+            code: 'not_found',
+            message: 'Az esemény nem található.',
+          },
+        );
       }
 
       const file = coverFiles.get(url.pathname);
