@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router';
 
-import { AuthPlaceholderPage } from '../features/auth/pages/AuthPlaceholderPage';
+import { LoginPage } from '../features/auth/pages/LoginPage';
+import { RegisterPage } from '../features/auth/pages/RegisterPage';
 import { EventDetailsPage } from '../features/events/pages/EventDetailsPage';
 import { LandingPage } from '../features/events/pages/LandingPage';
 import { DesignPreview } from './DesignPreview';
@@ -13,14 +14,8 @@ export default function App() {
       <Routes>
         <Route index element={<LandingPage />} />
         <Route path="esemeny/:eventId" element={<EventDetailsPage />} />
-        <Route
-          path="bejelentkezes"
-          element={<AuthPlaceholderPage title="Bejelentkezés" />}
-        />
-        <Route
-          path="regisztracio"
-          element={<AuthPlaceholderPage title="Regisztráció" />}
-        />
+        <Route path="bejelentkezes" element={<LoginPage />} />
+        <Route path="regisztracio" element={<RegisterPage />} />
         <Route path="arculat" element={<DesignPreview />} />
       </Routes>
     </>

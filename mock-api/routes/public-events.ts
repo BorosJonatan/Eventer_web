@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import type { ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import type { Connect, Plugin } from 'vite';
 
@@ -7,7 +6,9 @@ import type {
   EventList,
   EventPublic,
 } from '../../src/features/events/types.ts';
+import { isCalendarDate } from '../calendar-date.ts';
 import { publicEvents } from '../data/public-events.ts';
+import { sendMockJson } from '../send-json.ts';
 
 const dateInBudapest = new Intl.DateTimeFormat('sv-SE', {
   year: 'numeric',
@@ -21,14 +22,6 @@ const coverFiles = new Map(
     coverImageUrl ? [[coverImageUrl, `${id}.jpg`] as const] : [],
   ),
 );
-
-function isCalendarDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value);
-  return (
-    !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
-  );
-}
 
 function normalizeSearch(value: string) {
   return value
@@ -110,14 +103,6 @@ function listEvents(params: URLSearchParams): EventList | undefined {
   };
 }
 
-function sendJson(response: ServerResponse, status: number, body: unknown) {
-  response.statusCode = status;
-  response.setHeader('Content-Type', 'application/json; charset=utf-8');
-  response.setHeader('Cache-Control', 'no-store');
-  response.setHeader('X-Eventer-Mock', 'true');
-  response.end(JSON.stringify(body));
-}
-
 function getEventDetail(eventId: string): EventPublic | undefined {
   const event = publicEvents.find(({ id }) => id === eventId);
   if (!event) return;
@@ -147,9 +132,9 @@ export function publicEventsMock(): Plugin {
       if (request.method !== 'GET') return next();
 
       const url = new URL(request.url ?? '/', 'http://localhost');
-      if (url.pathname === '/api/events') {
+      if (url.pathname === '/events') {
         const events = listEvents(url.searchParams);
-        return sendJson(
+        return sendMockJson(
           response,
           events ? 200 : 400,
           events ?? {
@@ -159,20 +144,20 @@ export function publicEventsMock(): Plugin {
         );
       }
 
-      const eventPath = /^\/api\/events\/([^/]+)$/.exec(url.pathname);
+      const eventPath = /^\/events\/([^/]+)$/.exec(url.pathname);
       if (eventPath) {
         let eventId: string;
         try {
           eventId = decodeURIComponent(eventPath[1]);
         } catch {
-          return sendJson(response, 400, {
+          return sendMockJson(response, 400, {
             code: 'invalid_request',
             message: 'Érvénytelen eseményazonosító.',
           });
         }
 
         const event = getEventDetail(eventId);
-        return sendJson(
+        return sendMockJson(
           response,
           event ? 200 : 404,
           event ?? {

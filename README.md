@@ -2,7 +2,7 @@
 
 Rendezvényszervező és rendezvénylebonyolító platform reszponzív webes kliense.
 React + TypeScript + Vite, React Router, TanStack Query és Tailwind CSS alapokon.
-Az API-szerződés a [közös OpenAPI](https://drive.google.com/file/d/1nYhMHV8zCdeI9fAf4qSrTwCct4Fin_71/view) fájlban található.
+A jelenlegi alapverzió funkcióit és tervezett API-útvonalait az [alapfunkciók listája](alapfunkciok.md) rögzíti.
 
 ## Indítás és ellenőrzés
 
@@ -15,11 +15,29 @@ npm ci
 npm run dev
 ```
 
-A kezdőlapon a nyilvános eseménykereső a Vite-ba épített `GET /api/events`
-mock végpontról tölt be mintaadatokat. Ha a valódi API-t teszteled, állítsd
-be a `.env.local` fájlban az `EVENTER_API_TARGET=http://localhost:8000`
+A kezdőlapon a Vite a `GET /events` és a `GET /events/:id` mock végpontokon
+szolgálja ki a mintaeseményeket. A `POST /auth/signin` regisztrálja a fiókot,
+a `POST /auth/login` bejelentkezteti a felhasználót. A helyi mock a Vite
+újraindításáig memóriában tárolja a fiókokat. A regisztráció próbakérésének
+mezői az `email`, a `password`, a `username` és a `birthDate`
+(`YYYY-MM-DD` formátumban). A jelszót a szerver hasheli.
+
+Ha a valódi API-t teszteled, állítsd be a `.env.local` fájlban az
+`EVENTER_API_TARGET=http://localhost:8000`
 változót a backend címére, majd indítsd újra a Vite-ot. Ekkor a Vite a backendnek
-továbbítja az `/api` kéréseket. A telepített kliens a saját originjén várja az `/api`-t.
+továbbítja az `/auth`, az `/events` és a `/sessions` útvonalakon
+küldött kéréseket. A telepített kliens a saját originjén éri el ezeket az útvonalakat.
+
+A helyi belépési folyamat az `X-Eventer-Session: cookie` fejléccel jelzi a
+sütis munkamenetet. A mock a sikeres belépéskor `201` választ ad, és
+`HttpOnly; Secure; SameSite=Strict; Path=/` munkamenetsütit állít be.
+A mock bejelentkezéskor és kijelentkezéskor ellenőrzi a kérés eredetét.
+
+Az oldal indulásakor a `GET /sessions/current` ellenőrzi a munkamenetet. A böngésző
+automatikusan elküldi a sütit az azonos originű API-nak, így az oldal frissítése
+után is megmarad a bejelentkezés. A `DELETE /auth/logout` a szerveren
+érvényteleníti az aktuális munkamenetet és törli a sütit.
+A mock egy óráig tárolja a munkameneteket. A mockot `localhost` címen próbáld ki.
 
 ```powershell
 npm run lint
@@ -71,5 +89,7 @@ Az `e2e/example.spec.ts` megőrzött mintateszt, külső weboldalt használ.
 
 ## Jelenlegi állapot
 
-A kezdőlapon vendégként lehet nyilvános eseményekre keresni. A regisztráció és
-a bejelentkezés útvonala elő van készítve. Az arculati előnézet az `/arculat` útvonalon érhető el.
+A kezdőlapon vendégként lehet nyilvános eseményekre keresni, és megnyitható az
+eseményadatlap. A regisztráció a `/regisztracio`, a bejelentkezés és az aktuális
+fiók nézete a `/bejelentkezes` útvonalon érhető el. Az arculati előnézet az
+`/arculat` útvonalon érhető el.
