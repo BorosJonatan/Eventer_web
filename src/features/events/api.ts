@@ -10,7 +10,7 @@ export async function searchEvents(
   if (cursor) params.set('cursor', cursor);
 
   const search = params.size > 0 ? `?${params}` : '';
-  const response = await fetch(`/api/events${search}`, {
+  const response = await fetch(`/events${search}`, {
     headers: { Accept: 'application/json' },
     signal,
   });
@@ -28,7 +28,7 @@ export async function searchEvents(
 }
 
 export async function getPublicEvent(eventId: string, signal: AbortSignal) {
-  const response = await fetch(`/api/events/${encodeURIComponent(eventId)}`, {
+  const response = await fetch(`/events/${encodeURIComponent(eventId)}`, {
     headers: { Accept: 'application/json' },
     signal,
   });

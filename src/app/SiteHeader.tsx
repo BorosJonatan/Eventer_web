@@ -1,8 +1,11 @@
 import { Link } from 'react-router';
 
 import eventerLogo from '../../eventer-arculati-demo/dist/logo.svg';
+import { useCurrentAccount } from '../features/auth/session-query';
 
 export function SiteHeader() {
+  const { data: account, isPending } = useCurrentAccount();
+
   return (
     <>
       <a
@@ -20,14 +23,30 @@ export function SiteHeader() {
             <img src={eventerLogo} alt="" width="29" height="33" />
             Eventer
           </Link>
-          <nav aria-label="Fiók" className="flex flex-wrap gap-2 sm:gap-3">
-            <Link to="/bejelentkezes" className="btn-secondary text-sm">
-              Bejelentkezés
-            </Link>
-            <Link to="/regisztracio" className="btn-primary text-sm">
-              Regisztráció
-            </Link>
-          </nav>
+          {!isPending && (
+            <nav
+              aria-label="Fiók"
+              className="flex min-w-0 flex-wrap gap-2 sm:gap-3"
+            >
+              {account ? (
+                <Link
+                  to="/bejelentkezes"
+                  className="btn-secondary text-sm wrap-anywhere"
+                >
+                  {account.username}
+                </Link>
+              ) : (
+                <>
+                  <Link to="/bejelentkezes" className="btn-secondary text-sm">
+                    Bejelentkezés
+                  </Link>
+                  <Link to="/regisztracio" className="btn-primary text-sm">
+                    Regisztráció
+                  </Link>
+                </>
+              )}
+            </nav>
+          )}
         </div>
       </header>
     </>
