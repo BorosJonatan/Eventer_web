@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate, useLocation } from 'react-router';
 
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { Panel } from '../../../components/ui/Panel';
 import { TextField } from '../../../components/ui/TextField';
+import { createEventPath } from '../../events/routes';
 import { signIn, signOut, type LoginError } from '../api';
 import { sessionQuery, useCurrentAccount } from '../session-query';
 
@@ -17,6 +18,7 @@ const loginErrors = {
 } satisfies Record<LoginError, string>;
 
 export function LoginPage() {
+  const { state } = useLocation();
   const queryClient = useQueryClient();
   const { data: account, isPending } = useCurrentAccount();
   const [feedback, setFeedback] = useState('');
@@ -81,6 +83,10 @@ export function LoginPage() {
     }
   }
 
+  if (account && state?.returnTo === createEventPath) {
+    return <Navigate to={createEventPath} replace />;
+  }
+
   return (
     <main
       id="tartalom"
@@ -142,6 +148,13 @@ export function LoginPage() {
               <Button type="submit" className="justify-self-start">
                 Bejelentkezés
               </Button>
+              <Link
+                to="/regisztracio"
+                state={state}
+                className="btn-secondary justify-self-start"
+              >
+                Regisztráció
+              </Link>
             </fieldset>
             <p
               role="status"

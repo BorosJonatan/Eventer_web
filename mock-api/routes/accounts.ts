@@ -1,9 +1,13 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { TLSSocket } from 'node:tls';
 import type { Connect, Plugin } from 'vite';
 
 import { isCalendarDate } from '../calendar-date.ts';
+import {
+  isSameOrigin,
+  sendAuthenticationRequired,
+  sendForbiddenOrigin,
+} from '../middleware/auth.ts';
 import { sendMockJson } from '../send-json.ts';
 
 const maxBodyBytes = 1024 * 1024;
@@ -98,22 +102,6 @@ function sendNoContent(response: ServerResponse) {
   response.end();
 }
 
-function sendAuthenticationRequired(response: ServerResponse) {
-  response.setHeader('WWW-Authenticate', 'Bearer');
-  return sendMockJson(response, 401, {
-    code: 'authentication_required',
-    message: 'A művelethez be kell jelentkezni.',
-  });
-}
-
-function isSameOrigin(request: IncomingMessage) {
-  const scheme = request.socket instanceof TLSSocket ? 'https' : 'http';
-  return (
-    Boolean(request.headers.host) &&
-    request.headers.origin === `${scheme}://${request.headers.host}`
-  );
-}
-
 function readSessionId(request: IncomingMessage) {
   const prefix = `${cookieName}=`;
   const cookie = request.headers.cookie
@@ -122,9 +110,21 @@ function readSessionId(request: IncomingMessage) {
   return cookie?.trim().slice(prefix.length);
 }
 
-export function accountsMock(): Plugin {
+export function accountsMock() {
   const accountsByEmail = new Map<string, RegisteredAccount>();
   const sessions = new Map<string, MockSession>();
+
+  function getSessionAccount(request: IncomingMessage) {
+    const sessionId = readSessionId(request);
+    if (!sessionId) return;
+
+    const session = sessions.get(sessionId);
+    if (!session || session.expiresAt <= Date.now()) {
+      sessions.delete(sessionId);
+      return;
+    }
+    return session.account;
+  }
 
   async function handleRegistration(
     request: IncomingMessage,
@@ -212,15 +212,9 @@ export function accountsMock(): Plugin {
     request: IncomingMessage,
     response: ServerResponse,
   ) {
-    const sessionId = readSessionId(request);
-    if (!sessionId) return sendAuthenticationRequired(response);
-
-    const session = sessions.get(sessionId);
-    if (!session || session.expiresAt <= Date.now()) {
-      sessions.delete(sessionId);
-      return sendAuthenticationRequired(response);
-    }
-    return sendMockJson(response, 200, session.account);
+    const account = getSessionAccount(request);
+    if (!account) return sendAuthenticationRequired(response);
+    return sendMockJson(response, 200, account);
   }
 
   function handleSignOut(request: IncomingMessage, response: ServerResponse) {
@@ -242,10 +236,7 @@ export function accountsMock(): Plugin {
       const isLogin = method === 'POST' && url === '/auth/login';
       const isLogout = method === 'DELETE' && url === '/auth/logout';
       if ((isLogin || isLogout) && !isSameOrigin(request)) {
-        return sendMockJson(response, 403, {
-          code: 'forbidden',
-          message: 'A kérés eredete nem engedélyezett.',
-        });
+        return sendForbiddenOrigin(response);
       }
       if (isLogin) return void handleSignIn(request, response).catch(next);
       if (isLogout) return void handleSignOut(request, response);
@@ -259,9 +250,11 @@ export function accountsMock(): Plugin {
     });
   }
 
-  return {
+  const plugin: Plugin = {
     name: 'eventer-accounts-mock',
     configureServer: install,
     configurePreviewServer: install,
   };
+
+  return { plugin, getSessionAccount };
 }

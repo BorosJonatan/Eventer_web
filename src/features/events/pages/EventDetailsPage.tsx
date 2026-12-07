@@ -25,7 +25,7 @@ const registrationLabels = {
   scheduled: 'Még nem nyílt meg',
   open: 'Jelentkezés nyitva',
   closed: 'Jelentkezés lezárva',
-} satisfies Record<EventPublic['registration']['phase'], string>;
+} satisfies Record<NonNullable<EventPublic['registration']>['phase'], string>;
 
 function readEventId(pathname: string) {
   const segment = pathname.split('/').filter(Boolean).at(-1);
@@ -47,7 +47,7 @@ function EventTime({ value }: { value: string }) {
 
 function EventDetails({ event }: { event: EventPublic & { isMock: boolean } }) {
   const { registration } = event;
-  const phase = event.status === 'published' ? registration.phase : 'closed';
+  const phase = event.status === 'published' ? registration?.phase : 'closed';
 
   return (
     <article>
@@ -58,8 +58,13 @@ function EventDetails({ event }: { event: EventPublic & { isMock: boolean } }) {
         </h1>
         <p className="text-lg wrap-anywhere">{event.location}</p>
         <p className="mt-1 text-muted">
-          <EventTime value={event.startsAt} /> –{' '}
-          <EventTime value={event.endsAt} />
+          <EventTime value={event.startsAt} />
+          {event.endsAt && (
+            <>
+              {' '}
+              – <EventTime value={event.endsAt} />
+            </>
+          )}
         </p>
         {event.status === 'cancelled' && (
           <StatusBadge tone="warning" className="mt-3">
@@ -90,17 +95,19 @@ function EventDetails({ event }: { event: EventPublic & { isMock: boolean } }) {
                   {event.description}
                 </p>
               )}
-              <dl className="mt-4">
-                <dt className="font-medium">Kapcsolattartó e-mail-címe</dt>
-                <dd className="wrap-anywhere">
-                  <a
-                    href={`mailto:${encodeURIComponent(event.contactEmail).replaceAll('%40', '@')}`}
-                    className="rounded-sm text-brand underline underline-offset-2"
-                  >
-                    {event.contactEmail}
-                  </a>
-                </dd>
-              </dl>
+              {event.contactEmail && (
+                <dl className="mt-4">
+                  <dt className="font-medium">Kapcsolattartó e-mail-címe</dt>
+                  <dd className="wrap-anywhere">
+                    <a
+                      href={`mailto:${encodeURIComponent(event.contactEmail).replaceAll('%40', '@')}`}
+                      className="rounded-sm text-brand underline underline-offset-2"
+                    >
+                      {event.contactEmail}
+                    </a>
+                  </dd>
+                </dl>
+              )}
             </section>
           </Panel>
         </div>
@@ -108,31 +115,43 @@ function EventDetails({ event }: { event: EventPublic & { isMock: boolean } }) {
         <Panel>
           <section aria-labelledby="registration-title">
             <h2 id="registration-title" className="text-xl font-semibold">
-              Jelentkezés
+              {registration ? 'Jelentkezés' : 'Részvétel'}
             </h2>
-            <StatusBadge
-              tone={phase === 'open' ? 'success' : 'neutral'}
-              className="mt-3"
-            >
-              {registrationLabels[phase]}
-            </StatusBadge>
+            {registration && phase && (
+              <StatusBadge
+                tone={phase === 'open' ? 'success' : 'neutral'}
+                className="mt-3"
+              >
+                {registrationLabels[phase]}
+              </StatusBadge>
+            )}
             <dl className="mt-4 space-y-3">
               <div>
                 <dt className="font-medium">Részvételi díj</dt>
                 <dd className="text-muted">{pricingLabels[event.pricing]}</dd>
               </div>
-              <div>
-                <dt className="font-medium">Jelentkezés kezdete</dt>
-                <dd className="text-muted">
-                  <EventTime value={registration.opensAt} />
-                </dd>
-              </div>
-              <div>
-                <dt className="font-medium">Jelentkezési határidő</dt>
-                <dd className="text-muted">
-                  <EventTime value={registration.deadlineAt} />
-                </dd>
-              </div>
+              {event.capacity !== undefined && (
+                <div>
+                  <dt className="font-medium">Létszámkorlát</dt>
+                  <dd className="text-muted">{event.capacity} fő</dd>
+                </div>
+              )}
+              {registration && (
+                <>
+                  <div>
+                    <dt className="font-medium">Jelentkezés kezdete</dt>
+                    <dd className="text-muted">
+                      <EventTime value={registration.opensAt} />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-medium">Jelentkezési határidő</dt>
+                    <dd className="text-muted">
+                      <EventTime value={registration.deadlineAt} />
+                    </dd>
+                  </div>
+                </>
+              )}
             </dl>
           </section>
         </Panel>

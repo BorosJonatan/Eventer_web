@@ -10,6 +10,4 @@ Ha egy követelmény, működés vagy megvalósítási döntés nem elég pontos
 
 Az [alapfunkciók listája](alapfunkciok.md) a teljes Eventer rendszerre vonatkozik. A webes kliens jelenlegi célja egy minimálisan működő, jól bővíthető alap kialakítása. A listából a funkciók webes klienshez tartozó részeit valósítsd meg.
 
-Regisztrációnál és bejelentkezésnél a webes kliens a jelszót kliensoldali hashelés nélkül küldi az API-nak. A jelszó hashelése a backend feladata.
-
 Az említett API-végpontok elkészülte után a frontendet még módosítani és az elkészült API-hoz illeszteni fogjuk. A jelenlegi megoldásokat ennek tudatában alakítsd ki; a végpontok pontos, még nem ismert működését ne feltételezd.

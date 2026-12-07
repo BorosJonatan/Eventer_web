@@ -11,6 +11,7 @@ export default defineConfig(({ mode }) => {
     process.cwd(),
     'EVENTER_',
   );
+  const accounts = target ? undefined : accountsMock();
   const proxy = target
     ? {
         '/auth': { target, changeOrigin: true },
@@ -23,8 +24,8 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      !target && publicEventsMock(),
-      !target && accountsMock(),
+      accounts && publicEventsMock(accounts.getSessionAccount),
+      accounts?.plugin,
     ],
     server: { proxy },
     preview: { proxy },

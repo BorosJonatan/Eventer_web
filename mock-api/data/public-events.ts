@@ -1,7 +1,7 @@
 import type { EventPublic } from '../../src/features/events/types.ts';
 
-type MockPublicEvent = Omit<EventPublic, 'registration'> & {
-  registration: Omit<EventPublic['registration'], 'phase'>;
+export type MockPublicEvent = Omit<EventPublic, 'registration'> & {
+  registration?: Omit<NonNullable<EventPublic['registration']>, 'phase'>;
 };
 
 function eventTime(daysAhead: number, hour: number) {

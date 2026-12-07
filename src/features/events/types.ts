@@ -2,7 +2,7 @@ export type EventListItem = {
   id: string;
   name: string;
   startsAt: string;
-  endsAt: string;
+  endsAt?: string;
   location: string;
   status: 'published' | 'cancelled' | 'ended';
   pricing: 'free' | 'paid' | 'unconfigured';
@@ -15,9 +15,10 @@ export type EventList = {
 };
 
 export type EventPublic = EventListItem & {
-  contactEmail: string;
+  contactEmail?: string;
   description?: string;
-  registration: {
+  capacity?: number;
+  registration?: {
     opensAt: string;
     deadlineAt: string;
     phase: 'scheduled' | 'open' | 'closed';

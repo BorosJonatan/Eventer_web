@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
@@ -17,6 +17,7 @@ const errorMessages = {
 } satisfies Record<RegistrationError, string>;
 
 export function RegisterPage() {
+  const { state } = useLocation();
   const [result, setResult] =
     useState<Awaited<ReturnType<typeof registerAccount>>>();
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -72,7 +73,7 @@ export function RegisterPage() {
               Most már bejelentkezhetsz az e-mail-címeddel és a jelszavaddal.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link to="/bejelentkezes" className="btn-primary">
+              <Link to="/bejelentkezes" state={state} className="btn-primary">
                 Tovább a bejelentkezéshez
               </Link>
             </div>
