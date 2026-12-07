@@ -46,7 +46,7 @@ export function CreateEventPage() {
           <p role="status" className="mt-4 text-muted">
             Munkamenet ellenőrzése…
           </p>
-        ) : session.isError ? (
+        ) : session.isError && !session.data ? (
           <div className="mt-4 grid justify-items-start gap-3">
             <Alert tone="error">
               Nem sikerült ellenőrizni a bejelentkezést.
