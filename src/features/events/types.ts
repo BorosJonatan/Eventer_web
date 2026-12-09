@@ -14,7 +14,11 @@ export type EventList = {
   pagination: { itemsReturned: number; nextCursor: string | null };
 };
 
+export type EventRole = 'admin' | 'participant';
+
 export type EventPublic = EventListItem & {
+  viewerRole?: EventRole | null;
+  isFull?: boolean;
   contactEmail?: string;
   description?: string;
   capacity?: number;

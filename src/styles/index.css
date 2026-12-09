@@ -42,6 +42,31 @@
 }
 
 @layer components {
+  .event-menu {
+    @apply flex max-w-full flex-wrap gap-1 rounded-2xl border border-line bg-brand-soft/60 p-1;
+  }
+
+  .event-menu-link {
+    @apply inline-flex min-h-11 flex-auto items-center justify-center gap-2 rounded-xl
+      px-3 text-sm font-semibold text-brand-dark no-underline
+      hover:bg-white focus-visible:z-10 motion-safe:transition-colors;
+  }
+
+  .event-menu-link[aria-current='page'] {
+    @apply bg-brand-dark text-white shadow-sm;
+  }
+
+  /* The coral map pin echoes the mark beside the Eventer wordmark. */
+  .event-menu-link[aria-current='page']::before {
+    content: '';
+    width: 0.6rem;
+    height: 0.6rem;
+    flex: none;
+    border: 2px solid #ff9186;
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+  }
+
   .btn-primary,
   .btn-secondary {
     @apply inline-flex min-h-[45px] cursor-pointer items-center justify-center gap-[9px]

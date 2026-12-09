@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => {
         '/auth': { target, changeOrigin: true },
         '/events': { target, changeOrigin: true },
         '/sessions': { target, changeOrigin: true },
+        '/users': { target, changeOrigin: true },
       }
     : undefined;
 

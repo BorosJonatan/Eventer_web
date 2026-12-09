@@ -87,6 +87,7 @@ function EventForm() {
       setResult(saved);
       if (saved.status === 'created') {
         void queryClient.invalidateQueries({ queryKey: ['public-events'] });
+        void queryClient.invalidateQueries({ queryKey: ['personal-events'] });
       }
     } finally {
       requestInFlight.current = false;
