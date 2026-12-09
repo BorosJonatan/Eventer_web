@@ -25,7 +25,7 @@ mezői az `email`, a `password`, a `username` és a `birthDate`
 Ha a valódi API-t teszteled, állítsd be a `.env.local` fájlban az
 `EVENTER_API_TARGET=http://localhost:8000`
 változót a backend címére, majd indítsd újra a Vite-ot. Ekkor a Vite a backendnek
-továbbítja az `/auth`, az `/events` és a `/sessions` útvonalakon
+továbbítja az `/auth`, az `/events`, a `/sessions` és a `/users` útvonalakon
 küldött kéréseket. A telepített kliens a saját originjén éri el ezeket az útvonalakat.
 
 A helyi belépési folyamat az `X-Eventer-Session: cookie` fejléccel jelzi a

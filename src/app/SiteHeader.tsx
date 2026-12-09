@@ -1,8 +1,8 @@
-import { Link } from 'react-router';
+import { Link, NavLink } from 'react-router';
 
 import eventerLogo from '../../eventer-arculati-demo/dist/logo.svg';
 import { useCurrentAccount } from '../features/auth/session-query';
-import { createEventPath } from '../features/events/routes';
+import { createEventPath, personalLists } from '../features/events/routes';
 
 export function SiteHeader() {
   const { data: account, isPending } = useCurrentAccount();
@@ -24,6 +24,18 @@ export function SiteHeader() {
             <img src={eventerLogo} alt="" width="29" height="33" />
             Eventer
           </Link>
+          {account && (
+            <nav aria-label="Főmenü" className="event-menu">
+              <NavLink to="/" end className="event-menu-link">
+                Események
+              </NavLink>
+              {Object.values(personalLists).map(({ path, title }) => (
+                <NavLink key={path} to={path} className="event-menu-link">
+                  {title}
+                </NavLink>
+              ))}
+            </nav>
+          )}
           {!isPending && (
             <nav
               aria-label="Fiók"

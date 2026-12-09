@@ -7,6 +7,7 @@ import type { Connect, Plugin } from 'vite';
 import type {
   EventList,
   EventPublic,
+  EventRole,
 } from '../../src/features/events/types.ts';
 import { isCalendarDate } from '../calendar-date.ts';
 import { publicEvents, type MockPublicEvent } from '../data/public-events.ts';
@@ -21,6 +22,7 @@ import { sendMockJson } from '../send-json.ts';
 type StoredEvent = {
   event: MockPublicEvent;
   ownerId?: string;
+  participants: Set<string>;
   cover?: { bytes: Buffer; type: string };
 };
 
@@ -47,8 +49,7 @@ function normalizeSearch(value: string) {
 
 function getEventStatus(event: MockPublicEvent, now: number) {
   return event.status === 'published' &&
-    event.endsAt &&
-    now >= Date.parse(event.endsAt)
+    now >= Date.parse(event.endsAt ?? event.startsAt)
     ? 'ended'
     : event.status;
 }
@@ -56,6 +57,7 @@ function getEventStatus(event: MockPublicEvent, now: number) {
 function listEvents(
   records: Iterable<StoredEvent>,
   params: URLSearchParams,
+  includePast = false,
 ): EventList | undefined {
   const query = params.get('q');
   const from = params.get('startsOnOrAfter');
@@ -78,7 +80,11 @@ function listEvents(
   const now = Date.now();
   const matches = Array.from(records, ({ event }) => event)
     .filter((event) => {
-      if (!search && Date.parse(event.endsAt ?? event.startsAt) <= now) {
+      if (
+        !includePast &&
+        !search &&
+        Date.parse(event.endsAt ?? event.startsAt) <= now
+      ) {
         return false;
       }
 
@@ -121,11 +127,27 @@ function listEvents(
   };
 }
 
-function getEventDetail(event: MockPublicEvent): EventPublic {
+function getViewerRole(
+  record: StoredEvent,
+  accountId?: string,
+): EventRole | null {
+  if (!accountId) return null;
+  if (record.ownerId === accountId) return 'admin';
+  return record.participants.has(accountId) ? 'participant' : null;
+}
+
+function getEventDetail(record: StoredEvent, accountId?: string): EventPublic {
+  const { event, participants } = record;
   const now = Date.now();
   const status = getEventStatus(event, now);
-  const { registration, ...details } = event;
-  if (!registration) return { ...details, status };
+  const { registration, ...fields } = event;
+  const details = {
+    ...fields,
+    status,
+    viewerRole: getViewerRole(record, accountId),
+    isFull: event.capacity !== undefined && participants.size >= event.capacity,
+  };
+  if (!registration) return details;
 
   const { opensAt, deadlineAt } = registration;
   const phase =
@@ -135,14 +157,17 @@ function getEventDetail(event: MockPublicEvent): EventPublic {
         ? 'scheduled'
         : 'open';
 
-  return { ...details, status, registration: { opensAt, deadlineAt, phase } };
+  return { ...details, registration: { opensAt, deadlineAt, phase } };
 }
 
 export function publicEventsMock(
   getSessionAccount: (request: IncomingMessage) => { id: string } | undefined,
 ): Plugin {
   const events = new Map<string, StoredEvent>(
-    publicEvents.map((event) => [event.id, { event }]),
+    publicEvents.map((event) => [
+      event.id,
+      { event, participants: new Set<string>() },
+    ]),
   );
 
   async function handleCreateEvent(
@@ -193,7 +218,12 @@ export function publicEventsMock(
       },
       seminarsEnabled: false,
     };
-    events.set(id, { event, ownerId: account.id, cover });
+    events.set(id, {
+      event,
+      ownerId: account.id,
+      participants: new Set(),
+      cover,
+    });
     response.setHeader('Location', `/events/${id}`);
     return sendMockJson(response, 201, { id });
   }
@@ -207,10 +237,27 @@ export function publicEventsMock(
       if (request.method === 'POST' && url.pathname === '/events') {
         return void handleCreateEvent(request, response).catch(next);
       }
-      if (request.method !== 'GET') return next();
-
-      if (url.pathname === '/events') {
-        const list = listEvents(events.values(), url.searchParams);
+      if (
+        request.method === 'GET' &&
+        (url.pathname === '/events' || url.pathname === '/users/me/events')
+      ) {
+        const personal = url.pathname === '/users/me/events';
+        let records: Iterable<StoredEvent> = events.values();
+        if (personal) {
+          const account = getSessionAccount(request);
+          if (!account) return sendAuthenticationRequired(response);
+          const role = url.searchParams.get('role');
+          if (role !== 'admin' && role !== 'participant') {
+            return sendMockJson(response, 400, {
+              code: 'invalid_request',
+              message: 'Érvénytelen eseményszerep.',
+            });
+          }
+          records = Array.from(records).filter(
+            (record) => getViewerRole(record, account.id) === role,
+          );
+        }
+        const list = listEvents(records, url.searchParams, personal);
         return sendMockJson(
           response,
           list ? 200 : 400,
@@ -221,8 +268,21 @@ export function publicEventsMock(
         );
       }
 
-      const eventPath = /^\/events\/([^/]+)$/.exec(url.pathname);
+      const eventPattern = {
+        GET: /^\/events\/([^/]+)$/,
+        POST: /^\/events\/([^/]+)\/registrations$/,
+        DELETE: /^\/events\/([^/]+)\/registrations\/me$/,
+      };
+      const method = request.method;
+      if (method !== 'GET' && method !== 'POST' && method !== 'DELETE')
+        return next();
+      const eventPath = eventPattern[method].exec(url.pathname);
       if (eventPath) {
+        const account = getSessionAccount(request);
+        if (method !== 'GET') {
+          if (!isSameOrigin(request)) return sendForbiddenOrigin(response);
+          if (!account) return sendAuthenticationRequired(response);
+        }
         let eventId: string;
         try {
           eventId = decodeURIComponent(eventPath[1]);
@@ -234,18 +294,41 @@ export function publicEventsMock(
         }
 
         const record = events.get(eventId);
-        return sendMockJson(
-          response,
-          record ? 200 : 404,
-          record
-            ? getEventDetail(record.event)
-            : {
-                code: 'not_found',
-                message: 'Az esemény nem található.',
-              },
-        );
+        if (!record)
+          return sendMockJson(response, 404, {
+            code: 'not_found',
+            message: 'Az esemény nem található.',
+          });
+        const detail = getEventDetail(record, account?.id);
+        if (method === 'GET') return sendMockJson(response, 200, detail);
+        if (!account) return sendAuthenticationRequired(response);
+        if (detail.viewerRole === 'admin') {
+          return sendMockJson(response, 403, {
+            code: 'organizer',
+            message: 'A szervező nem jelentkezhet résztvevőként.',
+          });
+        }
+        if (detail.registration?.phase !== 'open') {
+          return sendMockJson(response, 409, {
+            code: 'registration_closed',
+            message: 'A jelentkezési időszak nem aktív.',
+          });
+        }
+        if (method === 'DELETE') {
+          record.participants.delete(account.id);
+        } else {
+          if (detail.isFull && detail.viewerRole !== 'participant') {
+            return sendMockJson(response, 409, {
+              code: 'event_full',
+              message: 'Az esemény betelt.',
+            });
+          }
+          record.participants.add(account.id);
+        }
+        return sendMockJson(response, 200, getEventDetail(record, account.id));
       }
 
+      if (method !== 'GET') return next();
       const coverPrefix = '/mock-covers/';
       if (url.pathname.startsWith(coverPrefix)) {
         const cover = events.get(url.pathname.slice(coverPrefix.length))?.cover;

@@ -6,7 +6,10 @@ import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { Panel } from '../../../components/ui/Panel';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
+import { useCurrentAccount } from '../../auth/session-query';
 import { getPublicEvent } from '../api';
+import { RegistrationActions } from '../RegistrationActions';
+import { personalLists } from '../routes';
 import type { EventPublic } from '../types';
 
 const dateTimeFormatter = new Intl.DateTimeFormat('hu-HU', {
@@ -45,7 +48,13 @@ function EventTime({ value }: { value: string }) {
   );
 }
 
-function EventDetails({ event }: { event: EventPublic & { isMock: boolean } }) {
+function EventDetails({
+  event,
+  accountId,
+}: {
+  event: EventPublic & { isMock: boolean };
+  accountId?: string;
+}) {
   const { registration } = event;
   const phase = event.status === 'published' ? registration?.phase : 'closed';
 
@@ -119,10 +128,12 @@ function EventDetails({ event }: { event: EventPublic & { isMock: boolean } }) {
             </h2>
             {registration && phase && (
               <StatusBadge
-                tone={phase === 'open' ? 'success' : 'neutral'}
+                tone={phase === 'open' && !event.isFull ? 'success' : 'neutral'}
                 className="mt-3"
               >
-                {registrationLabels[phase]}
+                {phase === 'open' && event.isFull
+                  ? 'Betelt'
+                  : registrationLabels[phase]}
               </StatusBadge>
             )}
             <dl className="mt-4 space-y-3">
@@ -153,6 +164,7 @@ function EventDetails({ event }: { event: EventPublic & { isMock: boolean } }) {
                 </>
               )}
             </dl>
+            <RegistrationActions event={event} accountId={accountId} />
           </section>
         </Panel>
       </div>
@@ -163,12 +175,35 @@ function EventDetails({ event }: { event: EventPublic & { isMock: boolean } }) {
 export function EventDetailsPage() {
   const { pathname, state } = useLocation();
   const eventId = readEventId(pathname);
+  const session = useCurrentAccount();
+  const accountId = session.data?.id;
+  const listRole: unknown = state?.listRole;
+  const list =
+    listRole === 'admin' || listRole === 'participant'
+      ? personalLists[listRole]
+      : undefined;
   const search = typeof state?.search === 'string' ? state.search : '';
   const event = useQuery({
-    queryKey: ['public-event', eventId],
+    queryKey: ['public-event', eventId, accountId],
     queryFn: ({ signal }) => (eventId ? getPublicEvent(eventId, signal) : null),
+    enabled: !session.isPending,
     retry: false,
   });
+  const { registration } = event.data ?? {};
+  const boundary =
+    registration?.phase === 'open'
+      ? registration.deadlineAt
+      : registration?.phase === 'scheduled'
+        ? registration.opensAt
+        : undefined;
+  const { refetch, dataUpdatedAt } = event;
+  useEffect(() => {
+    if (!boundary) return;
+    const remaining = Date.parse(boundary) - Date.now();
+    const delay = remaining > 0 ? Math.min(remaining, 2_147_483_647) : 30_000;
+    const timer = window.setTimeout(() => void refetch(), delay);
+    return () => window.clearTimeout(timer);
+  }, [boundary, refetch, dataUpdatedAt]);
   const title = `${event.data?.name ?? 'Eseményadatlap'} – Eventer`;
 
   useEffect(() => {
@@ -186,10 +221,10 @@ export function EventDetailsPage() {
       className="mx-auto max-w-6xl px-5 pt-6 pb-12 sm:px-8 sm:pt-9 sm:pb-16"
     >
       <Link
-        to={{ pathname: '/', search }}
+        to={{ pathname: list?.path ?? '/', search }}
         className="mb-6 inline-block rounded-sm font-medium text-brand underline underline-offset-4"
       >
-        Vissza az eseményekhez
+        {list?.back ?? 'Vissza az eseményekhez'}
       </Link>
       {event.isPending && (
         <Panel role="status">Eseményadatlap betöltése…</Panel>
@@ -217,7 +252,13 @@ export function EventDetailsPage() {
           </Button>
         </Panel>
       )}
-      {event.data && <EventDetails event={event.data} />}
+      {event.data && (
+        <EventDetails
+          key={JSON.stringify([eventId, accountId])}
+          event={event.data}
+          accountId={accountId}
+        />
+      )}
     </main>
   );
 }

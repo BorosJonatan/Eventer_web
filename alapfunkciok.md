@@ -15,11 +15,15 @@ GET /sessions/current
 -események létrehozása (név, idő, leírás, létszám, helyszín, kép)
 -események szerkesztése
 -események törlése
+-esemény jelentkezés
+-esemény kijelentkezés
 POST /events
 PUT /events/:id
 GET /events ?(q=; date=;)
 GET /events/:id
 DELETE /events/:id
+POST /events/:id/user/:userId
+DELETE /events/:id/user/:userId
 -------------------------------------------------
 
 -programok hozzáadása (név, idő, hol, leírás)

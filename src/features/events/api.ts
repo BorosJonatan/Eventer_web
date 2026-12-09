@@ -1,4 +1,4 @@
-import type { EventList, EventPublic } from './types';
+import type { EventList, EventPublic, EventRole } from './types';
 
 export type CreateEventError =
   | 'authentication_required'
@@ -65,17 +65,21 @@ export async function searchEvents(
   query: string,
   cursor: string | null,
   signal: AbortSignal,
+  role?: EventRole,
 ) {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
   if (cursor) params.set('cursor', cursor);
+  if (role) params.set('role', role);
 
   const search = params.size > 0 ? `?${params}` : '';
-  const response = await fetch(`/events${search}`, {
+  const path = role ? '/users/me/events' : '/events';
+  const response = await fetch(`${path}${search}`, {
     headers: { Accept: 'application/json' },
     signal,
   });
 
+  if (response.status === 401) throw new SessionExpiredError();
   if (!response.ok) {
     throw new Error(`Event search failed (${response.status})`);
   }
@@ -98,12 +102,46 @@ export async function getPublicEvent(eventId: string, signal: AbortSignal) {
   if (!response.ok) {
     throw new Error(`Public event request failed (${response.status})`);
   }
+  return readEventDetail(response);
+}
 
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('A művelethez jelentkezz be újra.');
+  }
+}
+
+export async function changeRegistration(
+  eventId: string,
+  action: 'join' | 'withdraw',
+) {
+  const path = `/events/${encodeURIComponent(eventId)}/registrations`;
+  const withdraw = action === 'withdraw';
+  const response = await fetch(withdraw ? `${path}/me` : path, {
+    method: withdraw ? 'DELETE' : 'POST',
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+  });
+  if (response.status === 401) throw new SessionExpiredError();
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    if (body?.code === 'event_full') throw new Error('Az esemény betelt.');
+    if (body?.code === 'registration_closed')
+      throw new Error('A jelentkezési időszak nem aktív.');
+    throw new Error('Nem sikerült módosítani a jelentkezést.');
+  }
+  return readEventDetail(response);
+}
+
+async function readEventDetail(response: Response) {
   const data: EventPublic = await response.json();
   if (
     typeof data?.name !== 'string' ||
     typeof data.id !== 'string' ||
     typeof data.location !== 'string' ||
+    (data.viewerRole != null &&
+      !['admin', 'participant'].includes(data.viewerRole)) ||
+    (data.isFull !== undefined && typeof data.isFull !== 'boolean') ||
     (data.contactEmail !== undefined &&
       typeof data.contactEmail !== 'string') ||
     typeof data.seminarsEnabled !== 'boolean' ||
