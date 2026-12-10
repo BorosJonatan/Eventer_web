@@ -2,11 +2,17 @@ import { Route, Routes } from 'react-router';
 
 import { LoginPage } from '../features/auth/pages/LoginPage';
 import { RegisterPage } from '../features/auth/pages/RegisterPage';
+import { EventLayout } from '../features/events/EventLayout';
 import { CreateEventPage } from '../features/events/pages/CreateEventPage';
 import { EventDetailsPage } from '../features/events/pages/EventDetailsPage';
+import { EventOverviewPage } from '../features/events/pages/EventOverviewPage';
 import { LandingPage } from '../features/events/pages/LandingPage';
 import { PersonalEventsPage } from '../features/events/pages/PersonalEventsPage';
-import { createEventPath, personalLists } from '../features/events/routes';
+import {
+  createEventPath,
+  eventSections,
+  personalLists,
+} from '../features/events/routes';
 import { DesignPreview } from './DesignPreview';
 import { SiteHeader } from './SiteHeader';
 
@@ -25,7 +31,15 @@ export default function App() {
           element={<PersonalEventsPage role="participant" />}
         />
         <Route path={createEventPath} element={<CreateEventPage />} />
-        <Route path="esemeny/:eventId" element={<EventDetailsPage />} />
+        <Route path="esemeny/:eventId">
+          <Route index element={<EventDetailsPage />} />
+          <Route element={<EventLayout />}>
+            <Route
+              path={eventSections.overview.path}
+              element={<EventOverviewPage />}
+            />
+          </Route>
+        </Route>
         <Route path="bejelentkezes" element={<LoginPage />} />
         <Route path="regisztracio" element={<RegisterPage />} />
         <Route path="arculat" element={<DesignPreview />} />

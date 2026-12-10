@@ -42,6 +42,11 @@
 }
 
 @layer components {
+  /* Let the event workspace use all the space below the wrapping site header. */
+  #root:has(> .event-workspace) {
+    @apply flex min-h-dvh flex-col;
+  }
+
   .event-menu {
     @apply flex max-w-full flex-wrap gap-1 rounded-2xl border border-line bg-brand-soft/60 p-1;
   }

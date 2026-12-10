@@ -7,16 +7,12 @@ import { Button } from '../../../components/ui/Button';
 import { Panel } from '../../../components/ui/Panel';
 import { StatusBadge } from '../../../components/ui/StatusBadge';
 import { useCurrentAccount } from '../../auth/session-query';
-import { getPublicEvent } from '../api';
+import { getEventAccess } from '../event-access';
+import { eventDetailQuery } from '../event-query';
+import { EventTime } from '../EventTime';
 import { RegistrationActions } from '../RegistrationActions';
-import { personalLists } from '../routes';
+import { eventOverviewPath, personalLists, readEventId } from '../routes';
 import type { EventPublic } from '../types';
-
-const dateTimeFormatter = new Intl.DateTimeFormat('hu-HU', {
-  dateStyle: 'long',
-  timeStyle: 'short',
-  timeZone: 'Europe/Budapest',
-});
 
 const pricingLabels = {
   free: 'Ingyenes',
@@ -30,24 +26,6 @@ const registrationLabels = {
   closed: 'Jelentkezés lezárva',
 } satisfies Record<NonNullable<EventPublic['registration']>['phase'], string>;
 
-function readEventId(pathname: string) {
-  const segment = pathname.split('/').filter(Boolean).at(-1);
-  if (!segment) return;
-
-  try {
-    // Read the URL segment once to preserve opaque IDs containing a literal %2F.
-    return decodeURIComponent(segment);
-  } catch {
-    return;
-  }
-}
-
-function EventTime({ value }: { value: string }) {
-  return (
-    <time dateTime={value}>{dateTimeFormatter.format(new Date(value))}</time>
-  );
-}
-
 function EventDetails({
   event,
   accountId,
@@ -56,10 +34,21 @@ function EventDetails({
   accountId?: string;
 }) {
   const { registration } = event;
+  const { state } = useLocation();
+  const access = getEventAccess(accountId, event.viewerRole);
   const phase = event.status === 'published' ? registration?.phase : 'closed';
 
   return (
     <article>
+      {state?.workspaceDenied && !access.canOpenWorkspace && (
+        <p
+          role="status"
+          className="mb-5 rounded-control bg-warning-soft p-3 text-warning-ink"
+        >
+          Az esemény munkaterét a szervező és a jelentkezett résztvevők érhetik
+          el.
+        </p>
+      )}
       <header className="mb-6 sm:mb-8">
         {event.isMock && <p className="mb-2 text-sm text-muted">Mintaadatok</p>}
         <h1 className="mb-3 text-3xl font-semibold tracking-tight wrap-anywhere sm:text-5xl">
@@ -82,6 +71,17 @@ function EventDetails({
         )}
         {event.status === 'ended' && (
           <StatusBadge className="mt-3">Véget ért</StatusBadge>
+        )}
+        {access.canOpenWorkspace && (
+          <div className="mt-4">
+            <Link
+              to={eventOverviewPath(event.id)}
+              state={state}
+              className="btn-primary"
+            >
+              Részletesen
+            </Link>
+          </div>
         )}
       </header>
 
@@ -184,10 +184,8 @@ export function EventDetailsPage() {
       : undefined;
   const search = typeof state?.search === 'string' ? state.search : '';
   const event = useQuery({
-    queryKey: ['public-event', eventId, accountId],
-    queryFn: ({ signal }) => (eventId ? getPublicEvent(eventId, signal) : null),
+    ...eventDetailQuery(eventId, accountId),
     enabled: !session.isPending,
-    retry: false,
   });
   const { registration } = event.data ?? {};
   const boundary =

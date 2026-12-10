@@ -51,6 +51,7 @@ async function createEvent(
   return {
     name,
     detail: `${origin}/esemeny/${id}`,
+    apiPath: `${origin}/events/${id}`,
     registrations: `${origin}/events/${id}/registrations`,
   };
 }
@@ -139,6 +140,106 @@ test('A szervező és a résztvevő külön listát lát, a jelentkezés és a v
   );
   await main.getByRole('link', { name: 'Vissza a saját eseményekhez' }).click();
   await expect(main.getByRole('link', { name: event.name })).toBeVisible();
+});
+
+test('A szervező belépés után visszajut az áttekintésre, és az adatlapról is megnyithatja', async ({
+  request,
+  page,
+}) => {
+  const owner = await createAccount(request);
+  const event = await createEvent(request);
+  const overview = event.detail + '/attekintes';
+  await page.goto(overview);
+  await expect(page).toHaveURL(origin + '/bejelentkezes');
+  await page.getByLabel('E-mail-cím').fill(owner.email);
+  await page.getByLabel('Jelszó').fill(owner.password);
+  await page.getByRole('button', { name: 'Bejelentkezés' }).click();
+  await expect(page).toHaveURL(overview);
+  await page.reload();
+  await expect(
+    page.getByRole('heading', { name: 'Szervezői összefoglaló' }),
+  ).toBeVisible();
+  await expect(page.getByText('1 fő', { exact: true })).toBeVisible();
+  const banner = page.getByRole('banner');
+  const menu = page.getByRole('navigation', { name: 'Eseménymenü' });
+  await expect(menu.getByRole('link')).toHaveCount(1);
+  await expect(menu.getByRole('link', { name: 'Áttekintés' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  const menuBox = (await menu.boundingBox())!;
+  const headerBox = (await banner.boundingBox())!;
+  const contentBox = (await page.getByRole('article').boundingBox())!;
+  expect(menuBox.x).toBe(0);
+  expect(menuBox.y).toBeCloseTo(headerBox.y + headerBox.height);
+  expect(menuBox.y + menuBox.height).toBeGreaterThanOrEqual(
+    page.viewportSize()!.height,
+  );
+  expect(contentBox.x).toBeCloseTo(menuBox.x + menuBox.width);
+  expect(contentBox.x + contentBox.width).toBeCloseTo(headerBox.width);
+  await page.getByRole('link', { name: 'Vissza az eseményadatlapra' }).click();
+  await page.getByRole('link', { name: 'Részletesen' }).click();
+  await expect(page).toHaveURL(overview);
+  await expect(page.getByRole('heading', { name: event.name })).toBeVisible();
+});
+
+test('A jelentkezés mobilon is megnyitja a résztvevői áttekintést', async ({
+  request,
+  page,
+}) => {
+  await createAccount(request);
+  const event = await createEvent(request);
+  await createAccount(page.request);
+  const overview = event.detail + '/attekintes';
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(overview);
+  await expect(page).toHaveURL(event.detail);
+  await expect(
+    page.getByText('Az esemény munkaterét a szervező', { exact: false }),
+  ).toBeVisible();
+  const more = page.getByRole('link', { name: 'Részletesen' });
+  await expect(more).toHaveCount(0);
+  await page.getByRole('button', { name: 'Jelentkezem', exact: true }).click();
+  await page.getByRole('button', { name: 'Igen, jelentkezem' }).click();
+  await more.click();
+  await expect(page).toHaveURL(overview);
+  await page.reload();
+  await expect(page.getByText('Közös program', { exact: true })).toBeVisible();
+  await expect(page.getByText('Szervezői összefoglaló')).toHaveCount(0);
+  const menuBox = (await page
+    .getByRole('navigation', { name: 'Eseménymenü' })
+    .boundingBox())!;
+  const headerBox = (await page.getByRole('banner').boundingBox())!;
+  const contentBox = (await page.getByRole('article').boundingBox())!;
+  expect(menuBox.x).toBe(0);
+  expect(menuBox.width).toBeCloseTo(headerBox.width);
+  expect(menuBox.y).toBeCloseTo(headerBox.y + headerBox.height);
+  expect(contentBox.y).toBeCloseTo(menuBox.y + menuBox.height);
+  expect(contentBox.width).toBeCloseTo(headerBox.width);
+  const mainBox = (await page.getByRole('main').boundingBox())!;
+  expect(mainBox.y + mainBox.height).toBeGreaterThanOrEqual(
+    page.viewportSize()!.height,
+  );
+});
+
+test('Az áttekintés újrapróbálható betöltési hiba után, és jelzi a hiányzó eseményt', async ({
+  page,
+}) => {
+  await createAccount(page.request);
+  const event = await createEvent(page.request);
+  await page.route(event.apiPath, (route) => route.fulfill({ status: 503 }), {
+    times: 1,
+  });
+  await page.goto(event.detail + '/attekintes');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Az eseményt nem sikerült betölteni.',
+  );
+  await page.getByRole('button', { name: 'Újrapróbálkozás' }).click();
+  await expect(page.getByRole('heading', { name: event.name })).toBeVisible();
+  await page.goto(origin + '/esemeny/ismeretlen/attekintes');
+  await expect(
+    page.getByRole('heading', { name: 'Az esemény nem található' }),
+  ).toBeVisible();
 });
 
 test('Az utolsó hely, ismételt kérések és a lezárt jelentkezés', async ({

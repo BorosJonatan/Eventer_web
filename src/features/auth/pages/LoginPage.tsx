@@ -6,7 +6,11 @@ import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { Panel } from '../../../components/ui/Panel';
 import { TextField } from '../../../components/ui/TextField';
-import { createEventPath, personalLists } from '../../events/routes';
+import {
+  createEventPath,
+  isEventPagePath,
+  personalLists,
+} from '../../events/routes';
 import { signIn, signOut, type LoginError } from '../api';
 import { sessionQuery, useCurrentAccount } from '../session-query';
 
@@ -89,7 +93,7 @@ export function LoginPage() {
     typeof returnTo === 'string' &&
     (returnTo === createEventPath ||
       Object.values(personalLists).some((list) => list.path === returnTo) ||
-      /^\/esemeny\/[^/\\?#]+$/.test(returnTo))
+      isEventPagePath(returnTo))
   ) {
     return <Navigate to={returnTo} state={state?.eventListState} replace />;
   }

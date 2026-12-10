@@ -7,6 +7,7 @@ import { Alert } from '../../components/ui/Alert';
 import { StatusBadge } from '../../components/ui/StatusBadge';
 import { sessionQuery } from '../auth/session-query';
 import { changeRegistration, SessionExpiredError } from './api';
+import { eventDetailQuery } from './event-query';
 import type { EventPublic } from './types';
 
 export function RegistrationActions({
@@ -27,7 +28,7 @@ export function RegistrationActions({
     mutationFn: (confirmedAction: 'join' | 'withdraw') =>
       changeRegistration(event.id, confirmedAction),
     onSuccess: async (detail) => {
-      const queryKey = ['public-event', event.id, accountId];
+      const { queryKey } = eventDetailQuery(event.id, accountId);
       await client.cancelQueries({ queryKey, exact: true });
       client.setQueryData(queryKey, detail);
     },
