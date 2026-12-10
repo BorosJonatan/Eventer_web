@@ -2,6 +2,40 @@ import type { EventRole } from './types';
 
 export const createEventPath = '/esemeny/letrehozas';
 
+export const eventSections = {
+  overview: { path: 'attekintes', label: 'Áttekintés' },
+};
+
+export function eventDetailsPath(eventId: string) {
+  return `/esemeny/${encodeURIComponent(eventId)}`;
+}
+
+export function eventOverviewPath(eventId: string) {
+  return `${eventDetailsPath(eventId)}/${eventSections.overview.path}`;
+}
+
+export function isEventPagePath(path: string) {
+  const match = /^\/esemeny\/[^/\\?#]+(?:\/([^/\\?#]+))?\/?$/.exec(path);
+  if (!match) return false;
+  const sectionPath = match[1];
+  return (
+    !sectionPath ||
+    Object.values(eventSections).some((section) => section.path === sectionPath)
+  );
+}
+
+export function readEventId(pathname: string) {
+  const segment = pathname.split('/')[2]; // /esemeny/:eventId
+  if (!segment) return;
+
+  try {
+    // Decode the ID once, including when a subpage follows it.
+    return decodeURIComponent(segment);
+  } catch {
+    return;
+  }
+}
+
 export const personalLists = {
   admin: {
     path: '/sajat-esemenyek',
