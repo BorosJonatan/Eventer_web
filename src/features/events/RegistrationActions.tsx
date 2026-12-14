@@ -20,6 +20,8 @@ export function RegistrationActions({
   const { pathname, state } = useLocation();
   const client = useQueryClient();
   const participant = event.viewerRole === 'participant';
+  const organizer =
+    event.viewerRole === 'admin' || event.viewerRole === 'leader';
   const action = participant ? 'withdraw' : 'join';
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -45,12 +47,12 @@ export function RegistrationActions({
   });
   const open =
     event.status === 'published' && event.registration?.phase === 'open';
-  const canAct =
-    open && event.viewerRole !== 'admin' && (participant || !event.isFull);
+  const canAct = open && !organizer && (participant || !event.isFull);
 
   return (
     <div className="mt-4 grid justify-items-start gap-3">
       {event.viewerRole === 'admin' && <StatusBadge>Admin</StatusBadge>}
+      {event.viewerRole === 'leader' && <StatusBadge>Vezető</StatusBadge>}
       {participant && <StatusBadge tone="success">Jelentkeztél</StatusBadge>}
       {canAct &&
         (accountId ? (

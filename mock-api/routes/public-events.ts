@@ -4,10 +4,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import type { Connect, Plugin } from 'vite';
 
+import {
+  eventPermissions,
+  type EventPermission,
+} from '../../src/features/events/event-permissions.ts';
 import type {
   EventList,
   EventPublic,
-  EventRole,
+  EventViewerRole,
 } from '../../src/features/events/types.ts';
 import { isCalendarDate } from '../calendar-date.ts';
 import { publicEvents, type MockPublicEvent } from '../data/public-events.ts';
@@ -16,12 +20,13 @@ import {
   sendAuthenticationRequired,
   sendForbiddenOrigin,
 } from '../middleware/auth.ts';
-import { readEventForm } from '../read-event-form.ts';
+import { readEventForm, type EventFormImage } from '../read-event-form.ts';
 import { sendMockJson } from '../send-json.ts';
 
 type StoredEvent = {
   event: MockPublicEvent;
   ownerId?: string;
+  leaderIds?: ReadonlySet<string>;
   participants: Set<string>;
   cover?: { bytes: Buffer; type: string };
 };
@@ -38,6 +43,7 @@ const coverFiles = new Map(
     coverImageUrl ? [[coverImageUrl, `${id}.jpg`] as const] : [],
   ),
 );
+const coverPrefix = '/mock-covers/';
 
 function normalizeSearch(value: string) {
   return value
@@ -130,10 +136,27 @@ function listEvents(
 function getViewerRole(
   record: StoredEvent,
   accountId?: string,
-): EventRole | null {
+): EventViewerRole | null {
   if (!accountId) return null;
   if (record.ownerId === accountId) return 'admin';
+  if (record.leaderIds?.has(accountId)) return 'leader';
   return record.participants.has(accountId) ? 'participant' : null;
+}
+
+const leaderPermissions = [
+  eventPermissions.viewSettings,
+  eventPermissions.editSettings,
+] as const;
+
+function getEventPermissions(
+  record: StoredEvent,
+  accountId?: string,
+): readonly EventPermission[] {
+  const role = getViewerRole(record, accountId);
+  if (role === 'admin')
+    return [...leaderPermissions, eventPermissions.deleteEvent];
+  if (role === 'leader') return leaderPermissions;
+  return [];
 }
 
 function getEventDetail(record: StoredEvent, accountId?: string): EventPublic {
@@ -145,6 +168,7 @@ function getEventDetail(record: StoredEvent, accountId?: string): EventPublic {
     ...fields,
     status,
     viewerRole: getViewerRole(record, accountId),
+    viewerPermissions: getEventPermissions(record, accountId),
     isFull: event.capacity !== undefined && participants.size >= event.capacity,
   };
   if (!registration) return details;
@@ -160,14 +184,56 @@ function getEventDetail(record: StoredEvent, accountId?: string): EventPublic {
   return { ...details, registration: { opensAt, deadlineAt, phase } };
 }
 
+async function prepareEventCover(image: EventFormImage, coverPath: string) {
+  if (image.source === 'url') {
+    return { cover: undefined, coverImageUrl: image.url };
+  }
+
+  return {
+    cover: {
+      bytes: Buffer.from(await image.file.arrayBuffer()),
+      type: image.file.type,
+    },
+    coverImageUrl: coverPath,
+  };
+}
+
+function sendEventFormError(response: ServerResponse, error?: string) {
+  if (error === 'payload_too_large') {
+    return sendMockJson(response, 413, {
+      code: error,
+      message: 'A kérés mérete legfeljebb 10 MiB lehet.',
+    });
+  }
+  return sendMockJson(response, 400, {
+    code: 'invalid_request',
+    message: 'Érvénytelen eseményadatok.',
+  });
+}
+
+function sendEventNotFound(response: ServerResponse) {
+  return sendMockJson(response, 404, {
+    code: 'not_found',
+    message: 'Az esemény nem található.',
+  });
+}
+
+function sendEventPermissionRequired(response: ServerResponse) {
+  return sendMockJson(response, 403, {
+    code: 'forbidden',
+    message: 'Nincs jogosultságod ehhez a művelethez.',
+  });
+}
+
 export function publicEventsMock(
   getSessionAccount: (request: IncomingMessage) => { id: string } | undefined,
+  initialEvents: readonly StoredEvent[] = publicEvents.map((event) => ({
+    event,
+    participants: new Set<string>(),
+  })),
 ): Plugin {
   const events = new Map<string, StoredEvent>(
-    publicEvents.map((event) => [
-      event.id,
-      { event, participants: new Set<string>() },
-    ]),
+    initialEvents.map((record) => [record.event.id, record]),
   );
 
   async function handleCreateEvent(
@@ -180,38 +246,26 @@ export function publicEventsMock(
 
     const result = await readEventForm(request);
     if (response.destroyed) return;
-    if (result.error === 'payload_too_large') {
-      return sendMockJson(response, 413, {
-        code: result.error,
-        message: 'A kérés mérete legfeljebb 10 MiB lehet.',
-      });
-    }
-    if (!result.event) {
-      return sendMockJson(response, 400, {
-        code: 'invalid_request',
-        message: 'Érvénytelen eseményadatok.',
-      });
+    if (!result.event?.image) {
+      return sendEventFormError(response, result.error);
     }
 
     const { image, ...details } = result.event;
-    const cover =
-      image.source === 'file'
-        ? {
-            bytes: Buffer.from(await image.file.arrayBuffer()),
-            type: image.file.type,
-          }
-        : undefined;
+    const id = randomUUID();
+    const { cover, coverImageUrl } = await prepareEventCover(
+      image,
+      `${coverPrefix}${id}`,
+    );
     if (response.destroyed) return;
     const account = getSessionAccount(request);
     if (!account) return sendAuthenticationRequired(response);
 
-    const id = randomUUID();
     const event: MockPublicEvent = {
       ...details,
       id,
       status: 'published',
       pricing: 'unconfigured',
-      coverImageUrl: image.source === 'url' ? image.url : `/mock-covers/${id}`,
+      coverImageUrl,
       registration: {
         opensAt: new Date().toISOString(),
         deadlineAt: details.startsAt,
@@ -226,6 +280,64 @@ export function publicEventsMock(
     });
     response.setHeader('Location', `/events/${id}`);
     return sendMockJson(response, 201, { id });
+  }
+
+  async function handleUpdateEvent(
+    request: IncomingMessage,
+    response: ServerResponse,
+    eventId: string,
+  ) {
+    const result = await readEventForm(request, 'update');
+    if (response.destroyed) return;
+    if (!result.event) return sendEventFormError(response, result.error);
+
+    const { image, ...details } = result.event;
+    const newCover =
+      image &&
+      (await prepareEventCover(
+        image,
+        `${coverPrefix}${eventId}?v=${randomUUID()}`,
+      ));
+    if (response.destroyed) return;
+
+    // The session, permissions, or participant count may have changed during upload.
+    const account = getSessionAccount(request);
+    if (!account) return sendAuthenticationRequired(response);
+    const record = events.get(eventId);
+    if (!record) return sendEventNotFound(response);
+    if (
+      !getEventPermissions(record, account.id).includes(
+        eventPermissions.editSettings,
+      )
+    ) {
+      return sendEventPermissionRequired(response);
+    }
+    if (
+      details.capacity !== undefined &&
+      details.capacity < record.participants.size
+    ) {
+      return sendMockJson(response, 409, {
+        code: 'capacity_below_registrations',
+        message: 'A létszámkorlát nem lehet kisebb a jelentkezők számánál.',
+      });
+    }
+
+    const registration = record.event.registration;
+    const updated: StoredEvent = {
+      ...record,
+      cover: newCover ? newCover.cover : record.cover,
+      event: {
+        ...record.event,
+        ...details,
+        coverImageUrl: newCover?.coverImageUrl ?? record.event.coverImageUrl,
+        registration: registration && {
+          ...registration,
+          deadlineAt: details.startsAt,
+        },
+      },
+    };
+    events.set(eventId, updated);
+    return sendMockJson(response, 200, getEventDetail(updated, account.id));
   }
 
   function install(server: {
@@ -271,10 +383,16 @@ export function publicEventsMock(
       const eventPattern = {
         GET: /^\/events\/([^/]+)$/,
         POST: /^\/events\/([^/]+)\/registrations$/,
-        DELETE: /^\/events\/([^/]+)\/registrations\/me$/,
+        PUT: /^\/events\/([^/]+)$/,
+        DELETE: /^\/events\/([^/]+)(\/registrations\/me)?$/,
       };
       const method = request.method;
-      if (method !== 'GET' && method !== 'POST' && method !== 'DELETE')
+      if (
+        method !== 'GET' &&
+        method !== 'POST' &&
+        method !== 'PUT' &&
+        method !== 'DELETE'
+      )
         return next();
       const eventPath = eventPattern[method].exec(url.pathname);
       if (eventPath) {
@@ -294,15 +412,38 @@ export function publicEventsMock(
         }
 
         const record = events.get(eventId);
-        if (!record)
-          return sendMockJson(response, 404, {
-            code: 'not_found',
-            message: 'Az esemény nem található.',
-          });
-        const detail = getEventDetail(record, account?.id);
-        if (method === 'GET') return sendMockJson(response, 200, detail);
+        if (!record) return sendEventNotFound(response);
+        if (method === 'GET') {
+          return sendMockJson(
+            response,
+            200,
+            getEventDetail(record, account?.id),
+          );
+        }
         if (!account) return sendAuthenticationRequired(response);
-        if (detail.viewerRole === 'admin') {
+        if (method === 'PUT' || (method === 'DELETE' && !eventPath[2])) {
+          const permission =
+            method === 'PUT'
+              ? eventPermissions.editSettings
+              : eventPermissions.deleteEvent;
+          if (!getEventPermissions(record, account.id).includes(permission)) {
+            return sendEventPermissionRequired(response);
+          }
+          if (method === 'PUT') {
+            return void handleUpdateEvent(request, response, eventId).catch(
+              next,
+            );
+          }
+
+          events.delete(eventId);
+          response.statusCode = 204;
+          response.setHeader('Cache-Control', 'no-store');
+          response.setHeader('X-Eventer-Mock', 'true');
+          return response.end();
+        }
+
+        const detail = getEventDetail(record, account.id);
+        if (detail.viewerRole === 'admin' || detail.viewerRole === 'leader') {
           return sendMockJson(response, 403, {
             code: 'organizer',
             message: 'A szervező nem jelentkezhet résztvevőként.',
@@ -329,7 +470,6 @@ export function publicEventsMock(
       }
 
       if (method !== 'GET') return next();
-      const coverPrefix = '/mock-covers/';
       if (url.pathname.startsWith(coverPrefix)) {
         const cover = events.get(url.pathname.slice(coverPrefix.length))?.cover;
         if (cover) {
@@ -345,7 +485,11 @@ export function publicEventsMock(
       }
 
       const file = coverFiles.get(url.pathname);
-      if (!file) return next();
+      if (!file) {
+        if (url.pathname.startsWith(coverPrefix))
+          return sendEventNotFound(response);
+        return next();
+      }
 
       const path = resolve(
         server.config.root,
