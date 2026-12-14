@@ -6,6 +6,7 @@ import { EventLayout } from '../features/events/EventLayout';
 import { CreateEventPage } from '../features/events/pages/CreateEventPage';
 import { EventDetailsPage } from '../features/events/pages/EventDetailsPage';
 import { EventOverviewPage } from '../features/events/pages/EventOverviewPage';
+import { EventSettingsPage } from '../features/events/pages/EventSettingsPage';
 import { LandingPage } from '../features/events/pages/LandingPage';
 import { PersonalEventsPage } from '../features/events/pages/PersonalEventsPage';
 import {
@@ -37,6 +38,10 @@ export default function App() {
             <Route
               path={eventSections.overview.path}
               element={<EventOverviewPage />}
+            />
+            <Route
+              path={eventSections.settings.path}
+              element={<EventSettingsPage />}
             />
           </Route>
         </Route>

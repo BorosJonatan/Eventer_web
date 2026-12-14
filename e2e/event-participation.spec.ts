@@ -1,17 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { createServer } from 'vite';
+
+import { publicEvents } from '../mock-api/data/public-events';
+import { accountsMock } from '../mock-api/routes/accounts';
+import { publicEventsMock } from '../mock-api/routes/public-events';
 
 const origin = 'http://localhost:5173';
 const headers = { Origin: origin };
 
-async function createAccount(api: APIRequestContext, signIn = true) {
+async function createAccount(
+  api: APIRequestContext,
+  signIn = true,
+  baseUrl = origin,
+) {
   const credentials = {
     email: `${randomUUID()}@example.com`,
     password: 'tesztjelszó',
   };
   expect(
     (
-      await api.post(`${origin}/auth/signin`, {
+      await api.post(`${baseUrl}/auth/signin`, {
         data: { ...credentials, username: 'Tesztelő', birthDate: '2000-02-29' },
       })
     ).status(),
@@ -19,8 +30,8 @@ async function createAccount(api: APIRequestContext, signIn = true) {
   if (signIn) {
     expect(
       (
-        await api.post(`${origin}/auth/login`, {
-          headers: { ...headers, 'X-Eventer-Session': 'cookie' },
+        await api.post(`${baseUrl}/auth/login`, {
+          headers: { Origin: baseUrl, 'X-Eventer-Session': 'cookie' },
           data: credentials,
         })
       ).status(),
@@ -32,6 +43,7 @@ async function createAccount(api: APIRequestContext, signIn = true) {
 async function createEvent(
   api: APIRequestContext,
   startsAt = Date.now() + 86_400_000,
+  capacity = '1',
 ) {
   const name = `Találkozó ${randomUUID()}`;
   const response = await api.post(`${origin}/events`, {
@@ -41,7 +53,7 @@ async function createEvent(
       description: 'Közös program',
       location: 'Budapest',
       startsAt: new Date(startsAt).toISOString(),
-      capacity: '1',
+      capacity,
       imageSource: 'url',
       imageUrl: `${origin}/mock-covers/kreativ-napok.jpg`,
     },
@@ -162,7 +174,10 @@ test('A szervező belépés után visszajut az áttekintésre, és az adatlapró
   await expect(page.getByText('1 fő', { exact: true })).toBeVisible();
   const banner = page.getByRole('banner');
   const menu = page.getByRole('navigation', { name: 'Eseménymenü' });
-  await expect(menu.getByRole('link')).toHaveCount(1);
+  await expect(menu.getByRole('link')).toHaveCount(2);
+  await expect(
+    menu.getByRole('link', { name: 'Eseménybeállítások' }),
+  ).toBeVisible();
   await expect(menu.getByRole('link', { name: 'Áttekintés' })).toHaveAttribute(
     'aria-current',
     'page',
@@ -191,8 +206,9 @@ test('A jelentkezés mobilon is megnyitja a résztvevői áttekintést', async (
   const event = await createEvent(request);
   await createAccount(page.request);
   const overview = event.detail + '/attekintes';
+  const settings = event.detail + '/beallitasok';
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(overview);
+  await page.goto(settings);
   await expect(page).toHaveURL(event.detail);
   await expect(
     page.getByText('Az esemény munkaterét a szervező', { exact: false }),
@@ -206,6 +222,11 @@ test('A jelentkezés mobilon is megnyitja a résztvevői áttekintést', async (
   await page.reload();
   await expect(page.getByText('Közös program', { exact: true })).toBeVisible();
   await expect(page.getByText('Szervezői összefoglaló')).toHaveCount(0);
+  await expect(
+    page.getByRole('link', { name: 'Eseménybeállítások' }),
+  ).toHaveCount(0);
+  await page.goto(settings);
+  await expect(page).toHaveURL(overview);
   const menuBox = (await page
     .getByRole('navigation', { name: 'Eseménymenü' })
     .boundingBox())!;
@@ -220,6 +241,278 @@ test('A jelentkezés mobilon is megnyitja a résztvevői áttekintést', async (
   expect(mainBox.y + mainBox.height).toBeGreaterThanOrEqual(
     page.viewportSize()!.height,
   );
+});
+
+test('Az admin bejelentkezés után elmentheti az előtöltött eseményadatokat és lecserélheti a képet', async ({
+  request,
+  page,
+}) => {
+  const owner = await createAccount(request);
+  const startsAt = new Date(Date.now() + 86_400_000);
+  startsAt.setUTCHours(9, 0, 0, 0);
+  const event = await createEvent(request, startsAt.getTime());
+  const settings = event.detail + '/beallitasok';
+  const originalCover = `${origin}/mock-covers/kreativ-napok.jpg`;
+  const newName = `Módosított ${event.name}`;
+
+  expect((await page.request.put(event.apiPath, { headers })).status()).toBe(
+    401,
+  );
+  expect((await page.request.delete(event.apiPath, { headers })).status()).toBe(
+    401,
+  );
+  await page.goto(settings);
+  await expect(page).toHaveURL(origin + '/bejelentkezes');
+  await page.getByLabel('E-mail-cím').fill(owner.email);
+  await page.getByLabel('Jelszó').fill(owner.password);
+  await page.getByRole('button', { name: 'Bejelentkezés' }).click();
+  await expect(page).toHaveURL(settings);
+  await expect(
+    page.getByRole('link', { name: 'Eseménybeállítások' }),
+  ).toHaveAttribute('aria-current', 'page');
+
+  const name = page.getByLabel('Esemény neve');
+  const start = page.getByLabel('Kezdés');
+  const end = page.getByLabel('Befejezés');
+  const description = page.getByLabel('Leírás');
+  const location = page.getByLabel('Helyszín');
+  const capacity = page.getByLabel('Létszámkorlát');
+  const cover = page.getByRole('img', {
+    name: 'Az esemény jelenlegi borítóképe',
+  });
+  const save = page.getByRole('button', { name: 'Mentés', exact: true });
+
+  const timezone = await page.evaluate(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
+  const dateFormat = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: timezone,
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
+  const localStart = dateFormat.format(startsAt).replace(' ', 'T');
+  await expect(name).toHaveValue(event.name);
+  await expect(start).toHaveValue(localStart);
+  await expect(end).toHaveValue('');
+  await expect(description).toHaveValue('Közös program');
+  await expect(location).toHaveValue('Budapest');
+  await expect(capacity).toHaveValue('1');
+  await expect(cover).toHaveAttribute('src', originalCover);
+
+  const newStart = new Date(startsAt.getTime() + 86_400_000);
+  const newEnd = new Date(newStart.getTime() + 3_600_000);
+  await name.fill(newName);
+  await start.fill(dateFormat.format(newStart).replace(' ', 'T'));
+  await end.fill(dateFormat.format(newEnd).replace(' ', 'T'));
+  await location.fill('Szeged');
+  await description.fill('Új programleírás');
+  await capacity.fill('');
+  await save.click();
+  await expect(
+    page.getByText('Az esemény módosításait mentettük.'),
+  ).toBeVisible();
+  await expect(cover).toHaveAttribute('src', originalCover);
+  const saved = await (await request.get(event.apiPath)).json();
+  expect(saved).toMatchObject({
+    name: newName,
+    startsAt: newStart.toISOString(),
+    endsAt: newEnd.toISOString(),
+    location: 'Szeged',
+    description: 'Új programleírás',
+    registration: { deadlineAt: newStart.toISOString() },
+  });
+  expect(saved.capacity).toBeUndefined();
+  await expect(page).toHaveTitle(`${newName} – Eseménybeállítások – Eventer`);
+
+  await page.getByLabel('Fájlfeltöltés').check();
+  await page.getByLabel('Képfájl').setInputFiles('src/assets/hero.png');
+  await save.click();
+  await expect(cover).toHaveAttribute('src', /^\/mock-covers\/[\da-f-]+\?v=/);
+  await expect
+    .poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  await page.getByRole('link', { name: 'Vissza az eseményadatlapra' }).click();
+  await expect(page.getByRole('heading', { name: newName })).toBeVisible();
+  await expect(page.getByText('Új programleírás')).toBeVisible();
+  await page.getByRole('link', { name: 'Saját események' }).click();
+  await expect(page.getByRole('link', { name: newName })).toBeVisible();
+
+  await page.route(event.apiPath, async (route) => {
+    const response = await route.fetch();
+    const responseHeaders = response.headers();
+    delete responseHeaders['x-eventer-mock'];
+    await route.fulfill({ response, headers: responseHeaders });
+  });
+  await page.goto(settings);
+  await expect(name).toHaveValue(newName);
+  await expect(save).toBeDisabled();
+  await expect(
+    page.getByRole('button', { name: 'Esemény törlése' }),
+  ).toBeDisabled();
+});
+
+test('Két jelentkezés mellett a túl alacsony korlát nem menthető, az esemény megerősítéssel törölhető', async ({
+  browser,
+  page,
+  request,
+}) => {
+  await createAccount(page.request);
+  const event = await createEvent(page.request, undefined, '3');
+  const participant = await browser.newPage();
+  try {
+    await createAccount(participant.request);
+    await createAccount(request);
+    for (const api of [participant.request, request]) {
+      expect((await api.put(event.apiPath, { headers })).status()).toBe(403);
+      expect((await api.delete(event.apiPath, { headers })).status()).toBe(403);
+      expect((await api.post(event.registrations, { headers })).status()).toBe(
+        200,
+      );
+    }
+    await participant.goto(origin + '/jelentkezeseim');
+    const registration = participant.getByRole('link', { name: event.name });
+    await expect(registration).toBeVisible();
+
+    await page.goto(event.detail + '/beallitasok');
+    const capacity = page.getByLabel('Létszámkorlát');
+    const save = page.getByRole('button', { name: 'Mentés', exact: true });
+    await capacity.fill('1');
+    await save.click();
+    await expect(page.getByRole('alert')).toHaveText(
+      'A létszámkorlát nem lehet kisebb a jelentkezők számánál.',
+    );
+    await expect(capacity).toHaveValue('1');
+    expect(await (await request.get(event.apiPath)).json()).toMatchObject({
+      capacity: 3,
+      viewerRole: 'participant',
+    });
+    await capacity.fill('2');
+    await save.click();
+    await expect(
+      page.getByText('Az esemény módosításait mentettük.'),
+    ).toBeVisible();
+    expect(await (await request.get(event.apiPath)).json()).toMatchObject({
+      capacity: 2,
+      viewerRole: 'participant',
+      isFull: true,
+    });
+
+    const remove = page.getByRole('button', { name: 'Esemény törlése' });
+    const dialog = page.getByRole('dialog', {
+      name: 'Biztosan törlöd az eseményt?',
+    });
+    let deleteRequests = 0;
+    page.on('request', (pending) => {
+      if (pending.method() === 'DELETE' && pending.url() === event.apiPath) {
+        deleteRequests++;
+      }
+    });
+    await remove.click();
+    await expect(dialog).toContainText(event.name);
+    await expect(dialog.getByRole('button', { name: 'Mégse' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(remove).toBeFocused();
+    expect(deleteRequests).toBe(0);
+    expect((await request.get(event.apiPath)).status()).toBe(200);
+
+    await remove.click();
+    await dialog.getByRole('button', { name: 'Igen, törlöm' }).click();
+    await expect(page).toHaveURL(origin + '/sajat-esemenyek');
+    await expect(
+      page.getByText('Még nem hoztál létre eseményt.'),
+    ).toBeVisible();
+    expect(deleteRequests).toBe(1);
+    await participant.reload();
+    await expect(
+      participant.getByText('Még egy eseményre sem jelentkeztél.'),
+    ).toBeVisible();
+    const search = await request.get(`${origin}/events`, {
+      params: { q: event.name },
+    });
+    expect((await search.json()).items).toEqual([]);
+    expect((await request.get(event.apiPath)).status()).toBe(404);
+    await page.goto(event.detail);
+    await expect(
+      page.getByRole('heading', { name: 'Az esemény nem található' }),
+    ).toBeVisible();
+  } finally {
+    await participant.close();
+  }
+});
+
+test('A vezető a saját eseményén szerkeszthet, a törlése tiltott', async ({
+  page,
+}) => {
+  const accounts = accountsMock();
+  const leaderIds = new Set<string>();
+  const [ledEvent, otherEvent] = publicEvents;
+  const server = await createServer({
+    configFile: false,
+    cacheDir: 'node_modules/.vite-leader-test',
+    plugins: [
+      react(),
+      tailwindcss(),
+      accounts.plugin,
+      publicEventsMock(accounts.getSessionAccount, [
+        { event: ledEvent, leaderIds, participants: new Set() },
+        { event: otherEvent, participants: new Set() },
+      ]),
+    ],
+    server: { host: 'localhost', port: 0, hmr: false },
+  });
+
+  try {
+    await server.listen();
+    const baseUrl = new URL(server.resolvedUrls!.local[0]).origin;
+    const api = `${baseUrl}/events/${ledEvent.id}`;
+    const eventPage = `${baseUrl}/esemeny/${ledEvent.id}`;
+    const requestOptions = { headers: { Origin: baseUrl } };
+    await createAccount(page.request, true, baseUrl);
+    const account = await page.request.get(`${baseUrl}/sessions/current`);
+    expect(account.ok()).toBe(true);
+    leaderIds.add((await account.json()).id);
+
+    await page.goto(eventPage);
+    await expect(page.getByText('Vezető', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Jelentkezem' })).toHaveCount(
+      0,
+    );
+    expect(
+      (
+        await page.request.post(`${api}/registrations`, requestOptions)
+      ).status(),
+    ).toBe(403);
+    await page.getByRole('link', { name: 'Részletesen' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Szervezői összefoglaló' }),
+    ).toBeVisible();
+    await page.getByRole('link', { name: 'Eseménybeállítások' }).click();
+    await expect(page).toHaveURL(`${eventPage}/beallitasok`);
+    const newName = 'Vezető által módosított esemény';
+    await page.getByLabel('Esemény neve').fill(newName);
+    await page.getByRole('button', { name: 'Mentés', exact: true }).click();
+    await expect(
+      page.getByText('Az esemény módosításait mentettük.'),
+    ).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Esemény törlése' }),
+    ).toHaveCount(0);
+
+    expect((await page.request.delete(api, requestOptions)).status()).toBe(403);
+    expect(await (await page.request.get(api)).json()).toMatchObject({
+      name: newName,
+    });
+    const otherApi = `${baseUrl}/events/${otherEvent.id}`;
+    expect((await page.request.put(otherApi, requestOptions)).status()).toBe(
+      403,
+    );
+    expect(await (await page.request.get(otherApi)).json()).toMatchObject({
+      viewerPermissions: [],
+    });
+  } finally {
+    await server.close();
+  }
 });
 
 test('Az áttekintés újrapróbálható betöltési hiba után, és jelzi a hiányzó eseményt', async ({

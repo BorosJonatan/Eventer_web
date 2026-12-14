@@ -7,10 +7,11 @@ import { useCurrentAccount } from '../auth/session-query';
 import { getEventAccess } from './event-access';
 import { eventDetailQuery } from './event-query';
 import { eventDetailsPath, eventSections, readEventId } from './routes';
-import type { EventPublic } from './types';
+import type { EventDetail } from './types';
 
 export type EventLayoutContext = {
-  event: EventPublic;
+  event: EventDetail;
+  accountId: string;
   access: ReturnType<typeof getEventAccess>;
 };
 
@@ -53,9 +54,9 @@ function EventWorkspace() {
       </div>
     );
   }
-  // The viewer's role may have changed since they last opened this event.
-  const checkingCachedRole = !detail.isFetchedAfterMount && detail.isFetching;
-  if (session.isPending || detail.isPending || checkingCachedRole) {
+  // The viewer's access may have changed since they last opened this event.
+  const checkingCachedAccess = !detail.isFetchedAfterMount && detail.isFetching;
+  if (session.isPending || detail.isPending || checkingCachedAccess) {
     return (
       <p role="status" className="p-5 sm:p-8">
         Esemény betöltése…
@@ -70,9 +71,9 @@ function EventWorkspace() {
     );
   }
 
-  const access = getEventAccess(accountId, event.viewerRole);
+  const access = getEventAccess(accountId, event);
   const detailsPath = eventDetailsPath(event.id);
-  if (!access.canOpenWorkspace) {
+  if (!accountId || !access.canOpenWorkspace) {
     return (
       <Navigate
         to={detailsPath}
@@ -90,20 +91,28 @@ function EventWorkspace() {
         <p className="mb-3 px-3 text-xs font-semibold tracking-widest text-muted uppercase">
           Eseménymenü
         </p>
-        {Object.values(eventSections).map((section) => (
-          <NavLink
-            key={section.path}
-            to={`${detailsPath}/${section.path}`}
-            end
-            state={state}
-            className="event-menu-link w-full justify-start"
-          >
-            {section.label}
-          </NavLink>
-        ))}
+        {Object.values(eventSections)
+          .filter(
+            (section) =>
+              !('requiredPermission' in section) ||
+              access.hasPermission(section.requiredPermission),
+          )
+          .map((section) => (
+            <NavLink
+              key={section.path}
+              to={`${detailsPath}/${section.path}`}
+              end
+              state={state}
+              className="event-menu-link w-full justify-start"
+            >
+              {section.label}
+            </NavLink>
+          ))}
       </nav>
       <div className="min-w-0">
-        <Outlet context={{ event, access } satisfies EventLayoutContext} />
+        <Outlet
+          context={{ event, accountId, access } satisfies EventLayoutContext}
+        />
         <Link
           to={detailsPath}
           state={state}

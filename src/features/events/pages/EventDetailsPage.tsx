@@ -35,7 +35,7 @@ function EventDetails({
 }) {
   const { registration } = event;
   const { state } = useLocation();
-  const access = getEventAccess(accountId, event.viewerRole);
+  const access = getEventAccess(accountId, event);
   const phase = event.status === 'published' ? registration?.phase : 'closed';
 
   return (

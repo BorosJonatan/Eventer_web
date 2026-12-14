@@ -15,9 +15,11 @@ export type EventList = {
 };
 
 export type EventRole = 'admin' | 'participant';
+export type EventViewerRole = EventRole | 'leader';
 
 export type EventPublic = EventListItem & {
-  viewerRole?: EventRole | null;
+  viewerRole?: EventViewerRole | null;
+  viewerPermissions?: readonly string[];
   isFull?: boolean;
   contactEmail?: string;
   description?: string;
@@ -29,3 +31,5 @@ export type EventPublic = EventListItem & {
   };
   seminarsEnabled: boolean;
 };
+
+export type EventDetail = EventPublic & { isMock: boolean };

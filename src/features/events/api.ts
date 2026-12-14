@@ -1,4 +1,5 @@
-import type { EventList, EventPublic, EventRole } from './types';
+import { getLocalEventDate } from './event-form-dates';
+import type { EventDetail, EventList, EventPublic, EventRole } from './types';
 
 export type CreateEventError =
   | 'authentication_required'
@@ -14,18 +15,8 @@ type CreateEventResult =
 export async function createEvent(
   fields: FormData,
 ): Promise<CreateEventResult> {
-  for (const field of ['startsAt', 'endsAt']) {
-    const value = fields.get(field);
-    if (value === null || value === '') continue;
-    if (typeof value !== 'string')
-      return { status: 'error', reason: 'invalid_request' };
-
-    const date = new Date(value);
-    const localTime = date.getTime() - date.getTimezoneOffset() * 60_000;
-    if (!Number.isFinite(localTime) || localTime !== Date.parse(`${value}Z`)) {
-      return { status: 'error', reason: 'invalid_request' };
-    }
-    fields.set(field, date.toISOString());
+  if (!normalizeEventDates(fields)) {
+    return { status: 'error', reason: 'invalid_request' };
   }
 
   let response: Response;
@@ -59,6 +50,83 @@ export async function createEvent(
     }
   }
   return { status: 'error', reason: 'unexpected' };
+}
+
+function normalizeEventDates(fields: FormData, event?: EventPublic) {
+  for (const field of ['startsAt', 'endsAt'] as const) {
+    const value = fields.get(field);
+    if (value === null || value === '') continue;
+    if (typeof value !== 'string') return false;
+
+    const original = event?.[field];
+    if (original && value === getLocalEventDate(original)) {
+      // Preserve the original instant if this local time occurs twice.
+      fields.set(field, new Date(original).toISOString());
+      continue;
+    }
+
+    const date = new Date(value);
+    const localTime = date.getTime() - date.getTimezoneOffset() * 60_000;
+    if (!Number.isFinite(localTime) || localTime !== Date.parse(`${value}Z`)) {
+      return false;
+    }
+    fields.set(field, date.toISOString());
+  }
+  return true;
+}
+
+export class EventSettingsError extends Error {
+  readonly status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function updateEvent(event: EventDetail, fields: FormData) {
+  if (!normalizeEventDates(fields, event)) {
+    throw new EventSettingsError('Ellenőrizd a megadott időpontokat.');
+  }
+  const response = await requestEventChange(event.id, 'PUT', fields);
+  if (response.status !== 200) {
+    throw new EventSettingsError('Nem sikerült visszaigazolni a mentést.');
+  }
+  return readEventDetail(response);
+}
+
+export async function deleteEvent(eventId: string) {
+  const response = await requestEventChange(eventId, 'DELETE');
+  if (response.status !== 204) {
+    throw new EventSettingsError('Nem sikerült visszaigazolni a törlést.');
+  }
+}
+
+async function requestEventChange(
+  eventId: string,
+  method: 'PUT' | 'DELETE',
+  body?: FormData,
+) {
+  const response = await fetch(`/events/${encodeURIComponent(eventId)}`, {
+    method,
+    body,
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+  });
+  if (response.ok) return response;
+  if (response.status === 401) throw new SessionExpiredError();
+
+  const messages: Partial<Record<number, string>> = {
+    400: 'Ellenőrizd a megadott időpontokat és eseményadatokat.',
+    403: 'Nincs jogosultságod az esemény módosításához vagy törléséhez.',
+    404: 'Az esemény nem található.',
+    409: 'A létszámkorlát nem lehet kisebb a jelentkezők számánál.',
+    413: 'A kérés mérete legfeljebb 10 MiB lehet. Válassz kisebb képfájlt.',
+  };
+  throw new EventSettingsError(
+    messages[response.status] ?? 'Most nem sikerült végrehajtani a műveletet.',
+    response.status,
+  );
 }
 
 export async function searchEvents(
@@ -133,14 +201,19 @@ export async function changeRegistration(
   return readEventDetail(response);
 }
 
-async function readEventDetail(response: Response) {
+async function readEventDetail(response: Response): Promise<EventDetail> {
   const data: EventPublic = await response.json();
   if (
     typeof data?.name !== 'string' ||
     typeof data.id !== 'string' ||
     typeof data.location !== 'string' ||
     (data.viewerRole != null &&
-      !['admin', 'participant'].includes(data.viewerRole)) ||
+      !['admin', 'leader', 'participant'].includes(data.viewerRole)) ||
+    (data.viewerPermissions !== undefined &&
+      (!Array.isArray(data.viewerPermissions) ||
+        !data.viewerPermissions.every(
+          (permission) => typeof permission === 'string',
+        ))) ||
     (data.isFull !== undefined && typeof data.isFull !== 'boolean') ||
     (data.contactEmail !== undefined &&
       typeof data.contactEmail !== 'string') ||

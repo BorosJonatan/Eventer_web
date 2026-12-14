@@ -2,7 +2,7 @@ import type { EventPublic } from '../../src/features/events/types.ts';
 
 export type MockPublicEvent = Omit<
   EventPublic,
-  'registration' | 'viewerRole' | 'isFull'
+  'registration' | 'viewerRole' | 'viewerPermissions' | 'isFull'
 > & {
   registration?: Omit<NonNullable<EventPublic['registration']>, 'phase'>;
 };

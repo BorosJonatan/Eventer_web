@@ -1,9 +1,15 @@
+import { eventPermissions } from './event-permissions';
 import type { EventRole } from './types';
 
 export const createEventPath = '/esemeny/letrehozas';
 
 export const eventSections = {
   overview: { path: 'attekintes', label: 'Áttekintés' },
+  settings: {
+    path: 'beallitasok',
+    label: 'Eseménybeállítások',
+    requiredPermission: eventPermissions.viewSettings,
+  },
 };
 
 export function eventDetailsPath(eventId: string) {

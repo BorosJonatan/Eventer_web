@@ -1,14 +1,20 @@
-import type { EventRole } from './types';
+import type { EventPermission } from './event-permissions';
+import type { EventPublic } from './types';
 
 export function getEventAccess(
   accountId: string | undefined,
-  role?: EventRole | null,
+  {
+    viewerRole,
+    viewerPermissions,
+  }: Pick<EventPublic, 'viewerRole' | 'viewerPermissions'>,
 ) {
-  const isOrganizer = Boolean(accountId) && role === 'admin';
-  const isParticipant = Boolean(accountId) && role === 'participant';
+  const signedIn = Boolean(accountId);
+  const isOrganizer = viewerRole === 'admin' || viewerRole === 'leader';
 
   return {
-    canOpenWorkspace: isOrganizer || isParticipant,
-    canSeeOrganizerSummary: isOrganizer,
+    canOpenWorkspace: signedIn && (isOrganizer || viewerRole === 'participant'),
+    canSeeOrganizerSummary: signedIn && isOrganizer,
+    hasPermission: (permission: EventPermission) =>
+      signedIn && (viewerPermissions?.includes(permission) ?? false),
   };
 }

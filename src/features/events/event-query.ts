@@ -1,4 +1,4 @@
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { getPublicEvent } from './api';
 
 export function eventDetailQuery(
@@ -10,4 +10,11 @@ export function eventDetailQuery(
     queryFn: ({ signal }) => (eventId ? getPublicEvent(eventId, signal) : null),
     retry: false,
   });
+}
+
+export function invalidateEventLists(client: QueryClient) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: ['public-events'] }),
+    client.invalidateQueries({ queryKey: ['personal-events'] }),
+  ]);
 }
