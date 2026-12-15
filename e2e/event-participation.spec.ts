@@ -6,7 +6,11 @@ import { createServer } from 'vite';
 
 import { publicEvents } from '../mock-api/data/public-events';
 import { accountsMock } from '../mock-api/routes/accounts';
-import { publicEventsMock } from '../mock-api/routes/public-events';
+import {
+  publicEventsMock,
+  type StoredEvent,
+} from '../mock-api/routes/public-events';
+import type { EventWorkgroups } from '../src/features/events/workgroups/types';
 
 const origin = 'http://localhost:5173';
 const headers = { Origin: origin };
@@ -15,6 +19,7 @@ async function createAccount(
   api: APIRequestContext,
   signIn = true,
   baseUrl = origin,
+  username = 'Tesztelő',
 ) {
   const credentials = {
     email: `${randomUUID()}@example.com`,
@@ -23,7 +28,7 @@ async function createAccount(
   expect(
     (
       await api.post(`${baseUrl}/auth/signin`, {
-        data: { ...credentials, username: 'Tesztelő', birthDate: '2000-02-29' },
+        data: { ...credentials, username, birthDate: '2000-02-29' },
       })
     ).status(),
   ).toBe(201);
@@ -74,6 +79,15 @@ test('A szervező és a résztvevő külön listát lát, a jelentkezés és a v
 }) => {
   const owner = await createAccount(request);
   const event = await createEvent(request);
+  const rosterResponse = await request.get(`${event.apiPath}/groups`);
+  expect(rosterResponse.ok()).toBe(true);
+  const roster: EventWorkgroups = await rosterResponse.json();
+  const demoLeader = roster.people.find(({ role }) => role === 'leader');
+  expect(demoLeader).toBeDefined();
+  expect(
+    roster.groups.find(({ kind }) => kind === 'leader')?.memberIds,
+  ).toEqual([demoLeader!.id]);
+  expect(roster.people.filter(({ role }) => role === 'helper')).toHaveLength(3);
   const visitor = await createAccount(page.request, false);
 
   await page.goto(event.detail);
@@ -511,6 +525,317 @@ test('A vezető a saját eseményén szerkeszthet, a törlése tiltott', async (
       viewerPermissions: [],
     });
   } finally {
+    await server.close();
+  }
+});
+
+test('Az admin és a vezető eseményenként kezelhet munkacsoportokat és tagokat', async ({
+  page,
+  browser,
+  request,
+  playwright,
+}) => {
+  const accounts = accountsMock();
+  const [sample, otherSample] = publicEvents;
+  const leaderIds = new Set<string>();
+  const event: StoredEvent = {
+    event: sample,
+    leaderIds,
+    helpers: [
+      { id: 'minta-segito', name: 'Minta Segítő' },
+      { id: 'masodik-segito', name: 'Másik Segítő' },
+    ],
+    participants: new Set<string>(),
+  };
+  const otherEvent: StoredEvent = {
+    event: otherSample,
+    helpers: [{ id: 'idegen-segito', name: 'Idegen Segítő' }],
+    participants: new Set<string>(),
+  };
+  const server = await createServer({
+    configFile: false,
+    cacheDir: 'node_modules/.vite-workgroups-test',
+    plugins: [
+      react(),
+      tailwindcss(),
+      accounts.plugin,
+      publicEventsMock(accounts.getSessionAccount, [event, otherEvent], {
+        getAccountName: accounts.getAccountName,
+      }),
+    ],
+    server: { host: 'localhost', port: 0, hmr: false },
+  });
+  const leader = await browser.newPage();
+  const participant = await browser.newPage();
+  const outsider = await playwright.request.newContext();
+
+  try {
+    await server.listen();
+    const baseUrl = new URL(server.resolvedUrls!.local[0]).origin;
+    const eventPage = `${baseUrl}/esemeny/${sample.id}`;
+    const settingsPage = `${eventPage}/beallitasok`;
+    const groupsPage = `${settingsPage}/munkacsoportok`;
+    const groupsList = `${baseUrl}/events/${sample.id}/groups`;
+    const groupsApi = `${baseUrl}/groups`;
+    const options = { headers: { Origin: baseUrl } };
+
+    expect((await page.request.get(groupsList)).status()).toBe(401);
+    const owner = await createAccount(request, true, baseUrl, 'Minta Admin');
+    event.ownerId = (
+      await (await request.get(`${baseUrl}/sessions/current`)).json()
+    ).id;
+    await createAccount(leader.request, true, baseUrl, 'Minta Vezető');
+    const leaderId = (
+      await (await leader.request.get(`${baseUrl}/sessions/current`)).json()
+    ).id;
+    leaderIds.add(leaderId);
+    await createAccount(participant.request, true, baseUrl, 'Minta Résztvevő');
+    const participantId = (
+      await (
+        await participant.request.get(`${baseUrl}/sessions/current`)
+      ).json()
+    ).id;
+    event.participants.add(participantId);
+    await createAccount(outsider, true, baseUrl, 'Másik Admin');
+    otherEvent.ownerId = (
+      await (await outsider.get(`${baseUrl}/sessions/current`)).json()
+    ).id;
+
+    await page.goto(groupsPage);
+    await expect(page).toHaveURL(`${baseUrl}/bejelentkezes`);
+    await page.getByLabel('E-mail-cím').fill(owner.email);
+    await page.getByLabel('Jelszó').fill(owner.password);
+    await page.getByRole('button', { name: 'Bejelentkezés' }).click();
+    await expect(page).toHaveURL(groupsPage);
+
+    const menu = page.getByRole('navigation', {
+      name: 'Eseménybeállítások almenüje',
+    });
+    const deleteCard = page.getByRole('region', { name: 'Esemény törlése' });
+    await expect(menu.getByRole('link')).toHaveCount(2);
+    await expect(
+      menu.getByRole('link', { name: 'Munkacsoportok' }),
+    ).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByText('Még nincs munkacsoport.')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /^(Admin|Vezetők)$/ }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Tagok szerkesztése' }),
+    ).toHaveCount(0);
+    await expect(deleteCard).toHaveCount(0);
+
+    await menu.getByRole('link', { name: 'Eseményadatok' }).click();
+    await expect(page).toHaveURL(settingsPage);
+    const nameField = page.getByLabel('Esemény neve');
+    const locationField = page.getByLabel('Helyszín');
+    const saveButton = page.getByRole('button', {
+      name: 'Mentés',
+      exact: true,
+    });
+    await expect(nameField).toHaveValue(sample.name);
+    await expect(deleteCard).toBeVisible();
+    await expect(
+      menu.getByRole('button', { name: 'Esemény törlése' }),
+    ).toHaveCount(0);
+    const desktopName = (await nameField.boundingBox())!;
+    const desktopLocation = (await locationField.boundingBox())!;
+    const desktopDelete = (await deleteCard.boundingBox())!;
+    expect(desktopLocation.x).toBeGreaterThan(
+      desktopName.x + desktopName.width,
+    );
+    expect(desktopDelete.x).toBeGreaterThan(
+      desktopLocation.x + desktopLocation.width,
+    );
+    expect(desktopDelete.y).toBeLessThan(desktopName.y);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobileName = (await nameField.boundingBox())!;
+    const mobileLocation = (await locationField.boundingBox())!;
+    const mobileSave = (await saveButton.boundingBox())!;
+    const mobileDelete = (await deleteCard.boundingBox())!;
+    expect(mobileLocation.y).toBeGreaterThan(mobileName.y + mobileName.height);
+    expect(mobileDelete.y).toBeGreaterThan(mobileSave.y + mobileSave.height);
+    expect(mobileDelete.x + mobileDelete.width).toBeLessThanOrEqual(390);
+
+    await menu.getByRole('link', { name: 'Munkacsoportok' }).click();
+    await expect(deleteCard).toHaveCount(0);
+    await page.getByRole('button', { name: 'Új munkacsoport' }).click();
+    const tagOptions = page.getByRole('group', { name: 'Tagok', exact: true });
+    const permissionOptions = page.getByRole('group', {
+      name: 'Mintajogok',
+      exact: true,
+    });
+    const mobileTags = (await tagOptions.boundingBox())!;
+    const mobilePermissions = (await permissionOptions.boundingBox())!;
+    expect(mobilePermissions.y).toBeGreaterThan(
+      mobileTags.y + mobileTags.height,
+    );
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const desktopTags = (await tagOptions.boundingBox())!;
+    const desktopPermissions = (await permissionOptions.boundingBox())!;
+    expect(desktopPermissions.x).toBeGreaterThan(
+      desktopTags.x + desktopTags.width,
+    );
+    expect(desktopPermissions.y).toBeLessThan(
+      desktopTags.y + desktopTags.height,
+    );
+    expect(desktopPermissions.x + desktopPermissions.width).toBeGreaterThan(
+      1300,
+    );
+
+    await page.getByLabel('Munkacsoport neve').fill('Regisztrációs csapat');
+    await page
+      .getByRole('checkbox', { name: 'Minta Segítő', exact: true })
+      .check();
+    await page
+      .getByRole('checkbox', { name: 'Másik Segítő', exact: true })
+      .check();
+    await expect(
+      page.getByRole('checkbox', { name: /Minta Résztvevő|Idegen Segítő/ }),
+    ).toHaveCount(0);
+    await page.getByRole('button', { name: 'Összes kijelölése' }).click();
+    await expect(
+      page.getByRole('checkbox', { name: 'Jelentkezések kezelése' }),
+    ).toBeChecked();
+    await page
+      .getByRole('checkbox', { name: 'Jelentkezések kezelése' })
+      .uncheck();
+    await page
+      .getByRole('button', { name: 'Munkacsoport létrehozása' })
+      .click();
+    await expect(page.getByText('A munkacsoport létrejött.')).toBeVisible();
+
+    const data: EventWorkgroups = await (
+      await page.request.get(groupsList)
+    ).json();
+    const group = data.groups.find(({ kind }) => kind === 'custom')!;
+    const groupPath = `${groupsApi}/${encodeURIComponent(group.id)}`;
+    expect(group).toMatchObject({
+      memberIds: ['minta-segito', 'masodik-segito'],
+      permissionIds: ['registration.view'],
+    });
+
+    await leader.goto(groupsPage);
+    await expect(
+      leader.getByRole('button', { name: 'Esemény törlése' }),
+    ).toHaveCount(0);
+    await leader
+      .getByRole('button', {
+        name: 'Tagok szerkesztése – Regisztrációs csapat',
+      })
+      .click();
+    await expect(
+      leader.getByRole('checkbox', { name: /Minta Segítő/ }),
+    ).toBeChecked();
+    await expect(
+      leader.getByRole('checkbox', { name: 'Jelentkezők megtekintése' }),
+    ).toHaveCount(0);
+    await expect(leader.getByLabel('Munkacsoport neve')).toHaveCount(0);
+    await leader.getByRole('checkbox', { name: /Minta Segítő/ }).uncheck();
+    await leader.getByRole('checkbox', { name: /Minta Vezető/ }).check();
+    await leader.getByRole('button', { name: 'Tagok mentése' }).click();
+    await expect(
+      leader.getByText('A munkacsoport tagjait mentettük.'),
+    ).toBeVisible();
+    await leader.reload();
+    const card = leader
+      .getByRole('listitem')
+      .filter({ has: leader.getByRole('heading', { name: group.name }) });
+    await expect(card).toContainText('Minta Vezető');
+    await expect(card).toContainText('Másik Segítő');
+    await expect(card).toContainText('Jelentkezők megtekintése');
+    await expect(card).not.toContainText('Minta Segítő');
+    await leader.getByRole('button', { name: 'Új munkacsoport' }).click();
+    await leader.getByLabel('Munkacsoport neve').fill('Második csapat');
+    await leader
+      .getByRole('button', { name: 'Munkacsoport létrehozása' })
+      .click();
+    await expect(
+      leader.getByRole('heading', { name: 'Második csapat' }),
+    ).toBeVisible();
+    await expect(leader.getByRole('listitem')).toHaveCount(2);
+
+    const editGroup = leader.getByRole('button', {
+      name: `Tagok szerkesztése – ${group.name}`,
+    });
+    await editGroup.click();
+    await expect(card).toBeVisible();
+    await expect(leader.getByRole('listitem')).toHaveCount(1);
+    const editorPanel = leader
+      .getByRole('heading', { name: `Tagok szerkesztése – ${group.name}` })
+      .locator('..');
+    await expect(editorPanel).toHaveCSS('background-image', /radial-gradient/);
+    await expect(card.locator(':scope > div')).toHaveCSS(
+      'background-image',
+      'none',
+    );
+    await leader.getByRole('button', { name: 'Mégse' }).click();
+    await expect(leader.getByRole('listitem')).toHaveCount(2);
+    await expect(editGroup).toBeFocused();
+
+    await editGroup.click();
+    await leader.getByRole('button', { name: 'Tagok mentése' }).click();
+    await expect(leader.getByRole('listitem')).toHaveCount(2);
+    await expect(editGroup).toBeFocused();
+
+    const adminGroup = data.groups.find(({ kind }) => kind === 'admin')!;
+    expect(
+      (
+        await page.request.put(
+          `${groupsApi}/${encodeURIComponent(adminGroup.id)}`,
+          {
+            ...options,
+            data: { memberIds: [] },
+          },
+        )
+      ).status(),
+    ).toBe(403);
+    for (const invalid of [
+      { memberIds: ['idegen-segito'] },
+      { memberIds: [participantId] },
+      { memberIds: [leaderId], permissionIds: ['registration.manage'] },
+    ]) {
+      expect(
+        (
+          await page.request.put(groupPath, { ...options, data: invalid })
+        ).status(),
+      ).toBe(400);
+    }
+    await participant.goto(groupsPage);
+    await expect(participant).toHaveURL(`${eventPage}/attekintes`);
+    await expect(
+      participant.getByRole('link', {
+        name: /Eseménybeállítások|Munkacsoportok/,
+      }),
+    ).toHaveCount(0);
+    for (const api of [participant.request, outsider]) {
+      expect((await api.get(groupsList)).status()).toBe(403);
+      expect(
+        (
+          await api.put(groupPath, { ...options, data: { memberIds: [] } })
+        ).status(),
+      ).toBe(403);
+      expect(
+        (
+          await api.post(groupsApi, {
+            ...options,
+            data: {
+              eventId: sample.id,
+              name: 'Új csoport',
+              memberIds: [],
+              permissionIds: [],
+            },
+          })
+        ).status(),
+      ).toBe(403);
+    }
+  } finally {
+    await Promise.all([
+      leader.close(),
+      participant.close(),
+      outsider.dispose(),
+    ]);
     await server.close();
   }
 });

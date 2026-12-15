@@ -72,6 +72,12 @@
     transform: rotate(-45deg);
   }
 
+  .workgroup-edit-panel {
+    background-image:
+      radial-gradient(ellipse at 98% 90%, #f6c39c55, transparent 70%),
+      radial-gradient(ellipse at 0% 5%, #dae5d3ae, transparent 62%);
+  }
+
   .btn-primary,
   .btn-secondary {
     @apply inline-flex min-h-[45px] cursor-pointer items-center justify-center gap-[9px]
