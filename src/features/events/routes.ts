@@ -12,6 +12,12 @@ export const eventSections = {
   },
 };
 
+export const workgroupsSection = {
+  path: 'munkacsoportok',
+  label: 'Munkacsoportok',
+  requiredPermission: eventPermissions.manageWorkgroups,
+};
+
 export function eventDetailsPath(eventId: string) {
   return `/esemeny/${encodeURIComponent(eventId)}`;
 }
@@ -20,10 +26,21 @@ export function eventOverviewPath(eventId: string) {
   return `${eventDetailsPath(eventId)}/${eventSections.overview.path}`;
 }
 
+export function eventSettingsPath(eventId: string) {
+  return `${eventDetailsPath(eventId)}/${eventSections.settings.path}`;
+}
+
 export function isEventPagePath(path: string) {
-  const match = /^\/esemeny\/[^/\\?#]+(?:\/([^/\\?#]+))?\/?$/.exec(path);
+  const match =
+    /^\/esemeny\/[^/\\?#]+(?:\/([^/\\?#]+)(?:\/([^/\\?#]+))?)?\/?$/.exec(path);
   if (!match) return false;
-  const sectionPath = match[1];
+  const [, sectionPath, subpagePath] = match;
+  if (subpagePath) {
+    return (
+      sectionPath === eventSections.settings.path &&
+      subpagePath === workgroupsSection.path
+    );
+  }
   return (
     !sectionPath ||
     Object.values(eventSections).some((section) => section.path === sectionPath)

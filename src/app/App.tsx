@@ -13,6 +13,7 @@ import {
   createEventPath,
   eventSections,
   personalLists,
+  workgroupsSection,
 } from '../features/events/routes';
 import { DesignPreview } from './DesignPreview';
 import { SiteHeader } from './SiteHeader';
@@ -42,6 +43,10 @@ export default function App() {
             <Route
               path={eventSections.settings.path}
               element={<EventSettingsPage />}
+            />
+            <Route
+              path={`${eventSections.settings.path}/${workgroupsSection.path}`}
+              element={<EventSettingsPage showWorkgroups />}
             />
           </Route>
         </Route>

@@ -13,6 +13,10 @@ import type {
   EventPublic,
   EventViewerRole,
 } from '../../src/features/events/types.ts';
+import type {
+  Workgroup,
+  WorkgroupPerson,
+} from '../../src/features/events/workgroups/types.ts';
 import { isCalendarDate } from '../calendar-date.ts';
 import { publicEvents, type MockPublicEvent } from '../data/public-events.ts';
 import {
@@ -22,11 +26,14 @@ import {
 } from '../middleware/auth.ts';
 import { readEventForm, type EventFormImage } from '../read-event-form.ts';
 import { sendMockJson } from '../send-json.ts';
+import { workgroupsMiddleware } from './workgroups.ts';
 
-type StoredEvent = {
+export type StoredEvent = {
   event: MockPublicEvent;
   ownerId?: string;
   leaderIds?: ReadonlySet<string>;
+  helpers?: readonly Pick<WorkgroupPerson, 'id' | 'name'>[];
+  workgroups?: Workgroup[];
   participants: Set<string>;
   cover?: { bytes: Buffer; type: string };
 };
@@ -146,6 +153,7 @@ function getViewerRole(
 const leaderPermissions = [
   eventPermissions.viewSettings,
   eventPermissions.editSettings,
+  eventPermissions.manageWorkgroups,
 ] as const;
 
 function getEventPermissions(
@@ -226,11 +234,20 @@ function sendEventPermissionRequired(response: ServerResponse) {
 }
 
 export function publicEventsMock(
-  getSessionAccount: (request: IncomingMessage) => { id: string } | undefined,
+  getSessionAccount: (
+    request: IncomingMessage,
+  ) => { id: string; username?: string } | undefined,
   initialEvents: readonly StoredEvent[] = publicEvents.map((event) => ({
     event,
     participants: new Set<string>(),
   })),
+  {
+    getAccountName,
+    demoTeam,
+  }: {
+    getAccountName?: (accountId: string) => string | undefined;
+    demoTeam?: Pick<StoredEvent, 'leaderIds' | 'helpers'>;
+  } = {},
 ): Plugin {
   const events = new Map<string, StoredEvent>(
     initialEvents.map((record) => [record.event.id, record]),
@@ -275,6 +292,7 @@ export function publicEventsMock(
     events.set(id, {
       event,
       ownerId: account.id,
+      ...demoTeam,
       participants: new Set(),
       cover,
     });
@@ -344,6 +362,17 @@ export function publicEventsMock(
     config: { root: string };
     middlewares: Connect.Server;
   }) {
+    server.middlewares.use(
+      workgroupsMiddleware({
+        events,
+        getSessionAccount,
+        getAccountName,
+        canManage: (record, accountId) =>
+          getEventPermissions(record, accountId).includes(
+            eventPermissions.manageWorkgroups,
+          ),
+      }),
+    );
     server.middlewares.use((request, response, next) => {
       const url = new URL(request.url ?? '/', 'http://localhost');
       if (request.method === 'POST' && url.pathname === '/events') {

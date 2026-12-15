@@ -8,9 +8,9 @@ import {
   sendAuthenticationRequired,
   sendForbiddenOrigin,
 } from '../middleware/auth.ts';
+import { readJsonBody } from '../read-json-body.ts';
 import { sendMockJson } from '../send-json.ts';
 
-const maxBodyBytes = 1024 * 1024;
 const cookieName = '__Host-eventer_session';
 const cookieAttributes = 'Path=/; HttpOnly; Secure; SameSite=Strict';
 const sessionLifetimeMs = 60 * 60 * 1000;
@@ -35,26 +35,6 @@ function derivePassword(password: string, salt: Buffer) {
       else resolve(hash);
     });
   });
-}
-
-async function readJsonBody(request: IncomingMessage): Promise<unknown> {
-  const chunks: Buffer[] = [];
-  let bytes = 0;
-
-  try {
-    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-      bytes += chunk.length;
-      if (bytes > maxBodyBytes) {
-        request.resume();
-        return;
-      }
-      chunks.push(chunk);
-    }
-
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  } catch {
-    return;
-  }
 }
 
 function parseCredentials(data: unknown, fieldCount: number) {
@@ -114,6 +94,12 @@ export function accountsMock() {
   const accountsByEmail = new Map<string, RegisteredAccount>();
   const sessions = new Map<string, MockSession>();
 
+  function getAccountName(accountId: string) {
+    for (const { account } of accountsByEmail.values()) {
+      if (account.id === accountId) return account.username;
+    }
+  }
+
   function getSessionAccount(request: IncomingMessage) {
     const sessionId = readSessionId(request);
     if (!sessionId) return;
@@ -124,6 +110,29 @@ export function accountsMock() {
       return;
     }
     return session.account;
+  }
+
+  async function registerAccount(
+    data: NonNullable<ReturnType<typeof parseRegistration>>,
+    isCancelled?: () => boolean,
+  ) {
+    const salt = randomBytes(16);
+    const passwordHash = await derivePassword(data.password, salt);
+    const emailKey = data.email.toLowerCase();
+    if (isCancelled?.() || accountsByEmail.has(emailKey)) return;
+
+    const account = {
+      id: randomUUID(),
+      username: data.username,
+      email: data.email,
+    };
+    accountsByEmail.set(emailKey, {
+      account,
+      birthDate: data.birthDate,
+      passwordHash,
+      salt,
+    });
+    return account;
   }
 
   async function handleRegistration(
@@ -139,29 +148,14 @@ export function accountsMock() {
       });
     }
 
-    const salt = randomBytes(16);
-    const passwordHash = await derivePassword(data.password, salt);
+    const account = await registerAccount(data, () => response.destroyed);
     if (response.destroyed) return;
-
-    const emailKey = data.email.toLowerCase();
-    if (accountsByEmail.has(emailKey)) {
+    if (!account) {
       return sendMockJson(response, 409, {
         code: 'email_in_use',
         message: 'Ehhez az e-mail-címhez már tartozik fiók.',
       });
     }
-
-    const account = {
-      id: randomUUID(),
-      username: data.username,
-      email: data.email,
-    };
-    accountsByEmail.set(emailKey, {
-      account,
-      birthDate: data.birthDate,
-      passwordHash,
-      salt,
-    });
     return sendMockJson(response, 201, account);
   }
 
@@ -256,5 +250,5 @@ export function accountsMock() {
     configurePreviewServer: install,
   };
 
-  return { plugin, getSessionAccount };
+  return { plugin, getSessionAccount, getAccountName, registerAccount };
 }
