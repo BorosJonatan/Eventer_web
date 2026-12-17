@@ -1,6 +1,7 @@
 import { Link, NavLink } from 'react-router';
 
 import eventerLogo from '../../eventer-arculati-demo/dist/logo.svg';
+import { AccountMenu } from '../features/auth/AccountMenu';
 import { useCurrentAccount } from '../features/auth/session-query';
 import { createEventPath, personalLists } from '../features/events/routes';
 
@@ -39,19 +40,14 @@ export function SiteHeader() {
           {!isPending && (
             <nav
               aria-label="Fiók"
-              className="flex min-w-0 flex-wrap gap-2 sm:gap-3"
+              className="ml-auto flex min-w-0 flex-wrap justify-end gap-2 sm:gap-3"
             >
               {account ? (
                 <>
                   <Link to={createEventPath} className="btn-primary text-sm">
                     Esemény létrehozása
                   </Link>
-                  <Link
-                    to="/bejelentkezes"
-                    className="btn-secondary text-sm wrap-anywhere"
-                  >
-                    {account.username}
-                  </Link>
+                  <AccountMenu key={account.id} account={account} />
                 </>
               ) : (
                 <>

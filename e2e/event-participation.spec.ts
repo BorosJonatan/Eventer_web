@@ -150,17 +150,18 @@ test('A szervező és a résztvevő külön listát lát, a jelentkezés és a v
     main.getByText('Még egy eseményre sem jelentkeztél.'),
   ).toBeVisible();
   await nav.getByRole('link', { name: 'Saját események' }).click();
-  await expect(main.getByText('Még nem hoztál létre eseményt.')).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Mintaesemény' })).toBeVisible();
 
-  await page
-    .getByRole('navigation', { name: 'Fiók' })
-    .getByRole('link', { name: 'Tesztelő' })
-    .click();
-  await main.getByRole('button', { name: 'Kijelentkezés' }).click();
+  const accountMenu = page.getByRole('navigation', { name: 'Fiók' });
+  await accountMenu.getByRole('button', { name: 'Tesztelő' }).click();
+  await accountMenu.getByRole('button', { name: 'Kijelentkezés' }).click();
   await signIn(owner);
   await nav.getByRole('link', { name: 'Saját események' }).click();
-  await main.getByRole('link', { name: event.name }).click();
-  await expect(main.getByText('Admin', { exact: true })).toBeVisible();
+  const ownedEvent = main.getByRole('link', { name: event.name });
+  await expect(ownedEvent).toHaveAccessibleDescription('Admin');
+  await ownedEvent.click();
+  const registration = main.getByRole('region', { name: 'Jelentkezés' });
+  await expect(registration.getByText('Admin', { exact: true })).toBeVisible();
   await expect(main.getByRole('button', { name: 'Jelentkezem' })).toHaveCount(
     0,
   );
@@ -188,10 +189,11 @@ test('A szervező belépés után visszajut az áttekintésre, és az adatlapró
   await expect(page.getByText('1 fő', { exact: true })).toBeVisible();
   const banner = page.getByRole('banner');
   const menu = page.getByRole('navigation', { name: 'Eseménymenü' });
-  await expect(menu.getByRole('link')).toHaveCount(2);
-  await expect(
-    menu.getByRole('link', { name: 'Eseménybeállítások' }),
-  ).toBeVisible();
+  await expect(menu.getByRole('link')).toHaveText([
+    'Áttekintés',
+    'Eseménybeállítások',
+    'Eseménycsapat',
+  ]);
   await expect(menu.getByRole('link', { name: 'Áttekintés' })).toHaveAttribute(
     'aria-current',
     'page',
@@ -434,8 +436,9 @@ test('Két jelentkezés mellett a túl alacsony korlát nem menthető, az esemé
     await dialog.getByRole('button', { name: 'Igen, törlöm' }).click();
     await expect(page).toHaveURL(origin + '/sajat-esemenyek');
     await expect(
-      page.getByText('Még nem hoztál létre eseményt.'),
+      page.getByRole('link', { name: 'Mintaesemény' }),
     ).toBeVisible();
+    await expect(page.getByRole('link', { name: event.name })).toHaveCount(0);
     expect(deleteRequests).toBe(1);
     await participant.reload();
     await expect(
@@ -471,7 +474,7 @@ test('A vezető a saját eseményén szerkeszthet, a törlése tiltott', async (
       publicEventsMock(accounts.getSessionAccount, [
         { event: ledEvent, leaderIds, participants: new Set() },
         { event: otherEvent, participants: new Set() },
-      ]),
+      ]).plugin,
     ],
     server: { host: 'localhost', port: 0, hmr: false },
   });
@@ -561,7 +564,7 @@ test('Az admin és a vezető eseményenként kezelhet munkacsoportokat és tagok
       accounts.plugin,
       publicEventsMock(accounts.getSessionAccount, [event, otherEvent], {
         getAccountName: accounts.getAccountName,
-      }),
+      }).plugin,
     ],
     server: { host: 'localhost', port: 0, hmr: false },
   });
@@ -905,5 +908,206 @@ test('Az utolsó hely, ismételt kérések és a lezárt jelentkezés', async ({
     );
   } finally {
     await Promise.all([first.dispose(), second.dispose()]);
+  }
+});
+
+test('A meghívó megnyitja az eseményt, és az elfogadott vezetői szerep felszabadítja a férőhelyet', async ({
+  page,
+  browser,
+}) => {
+  await createAccount(page.request, true, origin, 'Meghívó admin');
+  const startsAt = Date.now() + 30 * 86_400_000;
+  const event = await createEvent(page.request, startsAt);
+  const searchUrl = `${origin}/?q=${encodeURIComponent(event.name)}`;
+  const testEvents = [event];
+  const recipient = await browser.newPage({
+    viewport: { width: 360, height: 560 },
+  });
+  const helperPage = await browser.newPage();
+  const helperRequest = helperPage.request;
+
+  try {
+    const account = await createAccount(
+      recipient.request,
+      true,
+      origin,
+      'Meghívott résztvevő',
+    );
+    const { id } = await (
+      await recipient.request.get(`${origin}/sessions/current`)
+    ).json();
+    const join = await recipient.request.post(event.registrations, { headers });
+    expect(await join.json()).toMatchObject({
+      isFull: true,
+      viewerRole: 'participant',
+    });
+    expect(
+      (await recipient.request.get(`${event.apiPath}/invitations`)).status(),
+    ).toBe(403);
+
+    await page.goto(`${event.detail}/attekintes`);
+    await page.getByRole('link', { name: 'Eseménycsapat' }).click();
+    await expect(page.getByRole('heading', { name: 'Vezetők' })).toBeVisible();
+    await page.getByRole('link', { name: 'Meghívók', exact: true }).click();
+    await page.getByRole('button', { name: 'Új ember meghívása' }).click();
+    await page.getByLabel('E-mail-cím').fill(account.email.toUpperCase());
+    await page.getByLabel('Szerep').selectOption('leader');
+    await page.getByRole('button', { name: 'Meghívó küldése' }).click();
+    const pending = page
+      .getByRole('listitem')
+      .filter({ hasText: account.email });
+    await expect(pending).toContainText('Vezető');
+    await expect(pending).toContainText('Függőben');
+
+    function invite(target = event) {
+      return page.request.post(`${target.apiPath}/user/${id}`, {
+        headers,
+        data: { role: 'leader' },
+      });
+    }
+    expect((await invite()).status()).toBe(409);
+    for (let index = 0; index < 5; index++) {
+      const otherEvent = await createEvent(page.request, startsAt);
+      testEvents.push(otherEvent);
+      expect((await invite(otherEvent)).status()).toBe(201);
+    }
+
+    await recipient.goto(searchUrl);
+    const recipientCard = recipient.getByRole('link', {
+      name: event.name,
+      exact: true,
+    });
+    await expect(recipientCard).toHaveAccessibleDescription('Jelentkeztél');
+    const accountButton = recipient.getByRole('button', {
+      name: 'Meghívott résztvevő',
+    });
+    const inbox = recipient.getByRole('dialog', { name: 'Meghívóid' });
+    async function openInbox() {
+      await accountButton.click();
+      await recipient.getByRole('button', { name: 'Meghívóid' }).click();
+    }
+    await openInbox();
+    await expect(inbox.getByRole('listitem')).toHaveCount(6);
+    expect(
+      await inbox.getByRole('list').evaluate((list) => {
+        const container = list.parentElement!;
+        return container.scrollHeight > container.clientHeight;
+      }),
+    ).toBe(true);
+    await inbox.getByRole('link', { name: new RegExp(event.name) }).click();
+    await expect(inbox).not.toBeVisible();
+    await expect(
+      recipient.getByRole('heading', { name: event.name }),
+    ).toBeVisible();
+    await expect(
+      recipient.getByText('Jelentkeztél', { exact: true }),
+    ).toBeVisible();
+
+    await openInbox();
+    const invitation = inbox
+      .getByRole('listitem')
+      .filter({ hasText: event.name });
+    await invitation.getByRole('button', { name: 'Elutasítom' }).click();
+    await expect(invitation).toHaveCount(0);
+    await expect(inbox.getByText('Elutasítottad a meghívót.')).toBeVisible();
+    expect((await invite()).status()).toBe(201);
+    await recipient.keyboard.press('Escape');
+    await recipient.goBack();
+    await expect(recipientCard).toHaveAccessibleDescription('Jelentkeztél');
+    await openInbox();
+    await expect(inbox.getByText('Elutasítottad a meghívót.')).toHaveCount(0);
+    await invitation.getByRole('button', { name: 'Elfogadom' }).click();
+    await expect(inbox.getByText('Elfogadtad a meghívót.')).toBeVisible();
+    await inbox.getByRole('button', { name: 'Meghívók bezárása' }).click();
+    await expect(
+      recipientCard.getByText('Vezető', { exact: true }),
+    ).toBeVisible();
+    await expect(recipientCard).toHaveAccessibleDescription('Vezető');
+    await openInbox();
+    await expect(inbox.getByText('Elfogadtad a meghívót.')).toHaveCount(0);
+    const detail = await recipient.request.get(event.apiPath);
+    expect(await detail.json()).toMatchObject({
+      isFull: false,
+      viewerRole: 'leader',
+    });
+
+    await helperPage.goto(searchUrl);
+    const helperCard = helperPage.getByRole('link', {
+      name: event.name,
+      exact: true,
+    });
+    await expect(helperCard).toBeVisible();
+    await expect(helperCard).not.toContainText('Vezető');
+
+    const helper = await createAccount(
+      helperRequest,
+      true,
+      origin,
+      'Meghívott segítő',
+    );
+    const helperId = (
+      await (await helperRequest.get(`${origin}/sessions/current`)).json()
+    ).id;
+    expect(
+      (await helperRequest.post(event.registrations, { headers })).status(),
+    ).toBe(200);
+    const asLeader = await recipient.request.post(
+      `${event.apiPath}/user/${helperId}`,
+      { headers, data: { role: 'helper' } },
+    );
+    expect(asLeader.status()).toBe(201);
+    const pendingList = await recipient.request.get(
+      `${event.apiPath}/invitations`,
+    );
+    const [helperInvitation] = await pendingList.json();
+    expect(helperInvitation).toMatchObject({
+      email: helper.email,
+      role: 'helper',
+    });
+    const revoked = await recipient.request.delete(
+      `${event.apiPath}/invitations/${helperInvitation.id}`,
+      { headers },
+    );
+    expect(revoked.status()).toBe(200);
+
+    const nextInvitation = await recipient.request.post(
+      `${event.apiPath}/user/${helperId}`,
+      { headers, data: { role: 'helper' } },
+    );
+    const { id: helperInvitationId } = await nextInvitation.json();
+    const accept = await helperRequest.put(
+      `${origin}/users/me/invitations/${helperInvitationId}`,
+      { headers, data: { decision: 'accepted' } },
+    );
+    expect(accept.status()).toBe(200);
+    expect(await (await helperRequest.get(event.apiPath)).json()).toMatchObject(
+      {
+        isFull: false,
+        viewerRole: 'helper',
+      },
+    );
+    expect(
+      (await helperRequest.post(event.registrations, { headers })).status(),
+    ).toBe(403);
+    expect((await helperRequest.get(`${event.apiPath}/team`)).status()).toBe(
+      403,
+    );
+    await helperPage.goto(searchUrl);
+    await expect(helperCard.getByText('Segítő', { exact: true })).toBeVisible();
+    await expect(helperCard).toHaveAccessibleDescription('Segítő');
+    await page.getByRole('link', { name: 'Csapattagok' }).click();
+    await expect(
+      page.getByText('Meghívott segítő', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText('Meghívott résztvevő', { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await Promise.all([recipient.close(), helperPage.close()]);
+    await Promise.all(
+      testEvents.map(({ apiPath }) =>
+        page.request.delete(apiPath, { headers }),
+      ),
+    );
   }
 });

@@ -13,6 +13,8 @@ Az alapfunkciok.md fájlt tilos átírnod magadtól!
 
 Az említett API-végpontok elkészülte után a frontendet még módosítani és az elkészült API-hoz illeszteni fogjuk. A jelenlegi megoldásokat ennek tudatában alakítsd ki; a végpontok pontos, még nem ismert működését ne feltételezd.
 
+Az esemény férőhelykorlátja a résztvevők maximális létszámát adja meg.
+
 ## Felületi elrendezés
 
 A felület használja ki a rendelkezésre álló tartalmi szélességet. Széles nézetben a mezők, kártyák és kapcsolódó műveletek kerüljenek egymás mellé, ahol ez javítja az áttekinthetőséget. Kerüld a keskeny, balra rendezett tartalmi oszlopot, ha mellette nagy terület marad üresen. Keskeny nézetben az elemek olvasási sorrendben törjenek egymás alá, vízszintes görgetés nélkül.

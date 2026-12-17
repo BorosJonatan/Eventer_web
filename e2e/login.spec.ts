@@ -73,17 +73,17 @@ test('A sütis munkamenet frissítéskor visszaáll, kijelentkezéskor megszűni
   const me = await accountResponse;
   expect(me.status()).toBe(200);
   expect(await me.request().headerValue('authorization')).toBeNull();
-  const accountLink = page
+  const accountButton = page
     .getByRole('navigation', { name: 'Fiók' })
-    .getByRole('link', { name: account.username });
-  await expect(accountLink).toBeVisible();
+    .getByRole('button', { name: account.username });
+  await expect(accountButton).toBeVisible();
 
   const cookie = `${sessionCookie.name}=${sessionCookie.value}`;
   const crossOriginAttempt = await request.delete(`${origin}/auth/logout`, {
     headers: { Cookie: cookie, Origin: 'http://example.test' },
   });
   expect(crossOriginAttempt.status()).toBe(403);
-  await accountLink.click();
+  await accountButton.click();
   const logoutResponse = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === '/auth/logout' &&

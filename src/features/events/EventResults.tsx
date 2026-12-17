@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useId } from 'react';
 import { Link, useLocation } from 'react-router';
 
 import { EventCard } from '../../components/events/EventCard';
@@ -7,8 +7,9 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { Panel } from '../../components/ui/Panel';
-import { sessionQuery } from '../auth/session-query';
+import { sessionQuery, useCurrentAccount } from '../auth/session-query';
 import { searchEvents, SessionExpiredError } from './api';
+import { getEventRoleBadge } from './event-role-badge';
 import { personalLists } from './routes';
 import type { EventListItem, EventRole } from './types';
 
@@ -28,13 +29,20 @@ type EventResultsProps = {
 
 export function EventResults({ query, personal }: EventResultsProps) {
   const { search } = useLocation();
+  const listId = useId();
   const client = useQueryClient();
+  const session = useCurrentAccount();
+  const accountId = personal?.accountId ?? session.data?.id;
   const results = useInfiniteQuery({
     queryKey: personal
       ? ['personal-events', personal.accountId, personal.role]
-      : ['public-events', query],
+      : ['public-events', accountId, query],
     queryFn: ({ pageParam, signal }) =>
-      searchEvents(query, pageParam, signal, personal?.role),
+      searchEvents(query, pageParam, signal, {
+        role: personal?.role,
+        signedIn: Boolean(accountId),
+      }),
+    enabled: Boolean(personal) || !session.isPending,
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.pagination.nextCursor,
     retry: false,
@@ -85,28 +93,40 @@ export function EventResults({ query, personal }: EventResultsProps) {
             />
           ) : (
             <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {events.map((event) => (
-                <li key={event.id}>
-                  <Link
-                    to={`/esemeny/${encodeURIComponent(event.id)}`}
-                    state={{ search, listRole: personal?.role }}
-                    aria-label={event.name}
-                    className="block h-full rounded-panel hover:shadow-md"
-                  >
-                    <EventCard
-                      name={event.name}
-                      date={event.startsAt}
-                      location={event.location}
-                      cover={
-                        event.coverImageUrl
-                          ? { src: event.coverImageUrl }
-                          : undefined
-                      }
-                      status={getCardStatus(event)}
-                    />
-                  </Link>
-                </li>
-              ))}
+              {events.map((event) => {
+                const badge = accountId && getEventRoleBadge(event.viewerRole);
+                const roleBadge = badge
+                  ? {
+                      ...badge,
+                      id: `${listId}-${encodeURIComponent(event.id)}-role`,
+                    }
+                  : undefined;
+
+                return (
+                  <li key={event.id}>
+                    <Link
+                      to={`/esemeny/${encodeURIComponent(event.id)}`}
+                      state={{ search, listRole: personal?.role }}
+                      aria-label={event.name}
+                      aria-describedby={roleBadge?.id}
+                      className="block h-full rounded-panel hover:shadow-md"
+                    >
+                      <EventCard
+                        name={event.name}
+                        date={event.startsAt}
+                        location={event.location}
+                        cover={
+                          event.coverImageUrl
+                            ? { src: event.coverImageUrl }
+                            : undefined
+                        }
+                        roleBadge={roleBadge}
+                        status={getCardStatus(event)}
+                      />
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {results.isFetchNextPageError && (

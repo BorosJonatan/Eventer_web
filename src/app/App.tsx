@@ -12,9 +12,11 @@ import { PersonalEventsPage } from '../features/events/pages/PersonalEventsPage'
 import {
   createEventPath,
   eventSections,
+  invitationsSection,
   personalLists,
   workgroupsSection,
 } from '../features/events/routes';
+import { EventTeamPage } from '../features/events/team/EventTeamPage';
 import { DesignPreview } from './DesignPreview';
 import { SiteHeader } from './SiteHeader';
 
@@ -47,6 +49,11 @@ export default function App() {
             <Route
               path={`${eventSections.settings.path}/${workgroupsSection.path}`}
               element={<EventSettingsPage showWorkgroups />}
+            />
+            <Route path={eventSections.team.path} element={<EventTeamPage />} />
+            <Route
+              path={`${eventSections.team.path}/${invitationsSection.path}`}
+              element={<EventTeamPage showInvitations />}
             />
           </Route>
         </Route>

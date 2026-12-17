@@ -10,6 +10,11 @@ export const eventSections = {
     label: 'Eseménybeállítások',
     requiredPermission: eventPermissions.viewSettings,
   },
+  team: {
+    path: 'esemenycsapat',
+    label: 'Eseménycsapat',
+    requiredPermission: eventPermissions.manageTeam,
+  },
 };
 
 export const workgroupsSection = {
@@ -17,6 +22,8 @@ export const workgroupsSection = {
   label: 'Munkacsoportok',
   requiredPermission: eventPermissions.manageWorkgroups,
 };
+
+export const invitationsSection = { path: 'meghivok', label: 'Meghívók' };
 
 export function eventDetailsPath(eventId: string) {
   return `/esemeny/${encodeURIComponent(eventId)}`;
@@ -30,6 +37,10 @@ export function eventSettingsPath(eventId: string) {
   return `${eventDetailsPath(eventId)}/${eventSections.settings.path}`;
 }
 
+export function eventTeamPath(eventId: string) {
+  return `${eventDetailsPath(eventId)}/${eventSections.team.path}`;
+}
+
 export function isEventPagePath(path: string) {
   const match =
     /^\/esemeny\/[^/\\?#]+(?:\/([^/\\?#]+)(?:\/([^/\\?#]+))?)?\/?$/.exec(path);
@@ -37,8 +48,10 @@ export function isEventPagePath(path: string) {
   const [, sectionPath, subpagePath] = match;
   if (subpagePath) {
     return (
-      sectionPath === eventSections.settings.path &&
-      subpagePath === workgroupsSection.path
+      (sectionPath === eventSections.settings.path &&
+        subpagePath === workgroupsSection.path) ||
+      (sectionPath === eventSections.team.path &&
+        subpagePath === invitationsSection.path)
     );
   }
   return (

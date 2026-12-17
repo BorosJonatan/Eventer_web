@@ -8,6 +8,7 @@ import type {
   Workgroup,
   WorkgroupPerson,
 } from '../../src/features/events/workgroups/types.ts';
+import { listEventTeam } from '../event-team.ts';
 import {
   isSameOrigin,
   sendAuthenticationRequired,
@@ -25,23 +26,6 @@ const allowedPermissions = new Set<string>(
 
 function builtInId(eventId: string, role: BuiltInRole) {
   return `${eventId}:${role}`;
-}
-
-function getRoster(record: StoredEvent, getName: (id: string) => string) {
-  const people = new Map<string, WorkgroupPerson>();
-  if (record.ownerId) {
-    const id = record.ownerId;
-    people.set(id, { id, name: getName(id), role: 'admin' });
-  }
-  for (const id of record.leaderIds ?? []) {
-    if (!people.has(id))
-      people.set(id, { id, name: getName(id), role: 'leader' });
-  }
-  for (const helper of record.helpers ?? []) {
-    if (!people.has(helper.id))
-      people.set(helper.id, { ...helper, role: 'helper' });
-  }
-  return people;
 }
 
 function listGroups(
@@ -125,7 +109,7 @@ export function workgroupsMiddleware({
         return sendMockJson(
           response,
           200,
-          listGroups(record, [...getRoster(record, getName).values()]),
+          listGroups(record, [...listEventTeam(record, getName).values()]),
         );
       }
 
@@ -150,7 +134,7 @@ export function workgroupsMiddleware({
       if (!record) return error(response, 404, 'not_found');
       if (!canManage(record, currentAccount.id))
         return error(response, 403, 'forbidden');
-      const roster = getRoster(record, getName);
+      const roster = listEventTeam(record, getName);
       if (!isAllowedList(body.memberIds, (id) => roster.has(id))) {
         return error(response, 400, 'invalid_members');
       }

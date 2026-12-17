@@ -1,3 +1,6 @@
+export type EventRole = 'admin' | 'participant';
+export type EventViewerRole = EventRole | 'leader' | 'helper';
+
 export type EventListItem = {
   id: string;
   name: string;
@@ -7,6 +10,7 @@ export type EventListItem = {
   status: 'published' | 'cancelled' | 'ended';
   pricing: 'free' | 'paid' | 'unconfigured';
   coverImageUrl?: string;
+  viewerRole?: EventViewerRole | null;
 };
 
 export type EventList = {
@@ -14,11 +18,7 @@ export type EventList = {
   pagination: { itemsReturned: number; nextCursor: string | null };
 };
 
-export type EventRole = 'admin' | 'participant';
-export type EventViewerRole = EventRole | 'leader';
-
 export type EventPublic = EventListItem & {
-  viewerRole?: EventViewerRole | null;
   viewerPermissions?: readonly string[];
   isFull?: boolean;
   contactEmail?: string;

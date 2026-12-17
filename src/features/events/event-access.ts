@@ -12,7 +12,9 @@ export function getEventAccess(
   const isOrganizer = viewerRole === 'admin' || viewerRole === 'leader';
 
   return {
-    canOpenWorkspace: signedIn && (isOrganizer || viewerRole === 'participant'),
+    canOpenWorkspace:
+      signedIn &&
+      (isOrganizer || viewerRole === 'helper' || viewerRole === 'participant'),
     canSeeOrganizerSummary: signedIn && isOrganizer,
     hasPermission: (permission: EventPermission) =>
       signedIn && (viewerPermissions?.includes(permission) ?? false),

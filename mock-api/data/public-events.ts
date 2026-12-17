@@ -59,3 +59,15 @@ export const publicEvents: MockPublicEvent[] = [
     seminarsEnabled: false,
   },
 ];
+
+export function getStarterEventDetails() {
+  return {
+    name: 'Mintaesemény',
+    description:
+      'A mock regisztrációhoz automatikusan létrehozott próbaesemény.',
+    location: publicEvents[0].location,
+    coverImageUrl: publicEvents[0].coverImageUrl,
+    startsAt: eventTime(7, 8),
+    endsAt: eventTime(7, 15),
+  };
+}

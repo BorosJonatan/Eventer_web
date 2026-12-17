@@ -5,9 +5,11 @@ import { sendMockJson } from '../send-json.ts';
 
 export function isSameOrigin(request: IncomingMessage) {
   const scheme = request.socket instanceof TLSSocket ? 'https' : 'http';
+  const host = request.headers.host ?? request.headers[':authority'];
   return (
-    Boolean(request.headers.host) &&
-    request.headers.origin === `${scheme}://${request.headers.host}`
+    typeof host === 'string' &&
+    host !== '' &&
+    request.headers.origin === `${scheme}://${host}`
   );
 }
 
