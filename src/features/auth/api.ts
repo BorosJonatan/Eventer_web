@@ -89,7 +89,7 @@ export async function signIn(
 
 export async function getCurrentAccount(
   signal: AbortSignal,
-): Promise<Account | null> {
+): Promise<(Account & { isMock: boolean }) | null> {
   const response = await fetch('/sessions/current', {
     headers: { Accept: 'application/json' },
     credentials: 'same-origin',
@@ -103,7 +103,10 @@ export async function getCurrentAccount(
 
   const account: unknown = await response.json();
   if (!isAccount(account)) throw new Error('Invalid current account response');
-  return account;
+  return {
+    ...account,
+    isMock: response.headers.get('X-Eventer-Mock') === 'true',
+  };
 }
 
 export async function signOut() {

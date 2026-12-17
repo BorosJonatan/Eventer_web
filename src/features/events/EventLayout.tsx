@@ -101,7 +101,7 @@ function EventWorkspace() {
             <NavLink
               key={section.path}
               to={`${detailsPath}/${section.path}`}
-              end={section.path !== eventSections.settings.path}
+              end={section.path === eventSections.overview.path}
               state={state}
               className="event-menu-link w-full justify-start"
             >

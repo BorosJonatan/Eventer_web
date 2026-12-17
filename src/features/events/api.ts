@@ -133,7 +133,7 @@ export async function searchEvents(
   query: string,
   cursor: string | null,
   signal: AbortSignal,
-  role?: EventRole,
+  { role, signedIn }: { role?: EventRole; signedIn: boolean },
 ) {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
@@ -143,6 +143,7 @@ export async function searchEvents(
   const search = params.size > 0 ? `?${params}` : '';
   const path = role ? '/users/me/events' : '/events';
   const response = await fetch(`${path}${search}`, {
+    credentials: signedIn ? 'same-origin' : 'omit',
     headers: { Accept: 'application/json' },
     signal,
   });
@@ -208,7 +209,9 @@ async function readEventDetail(response: Response): Promise<EventDetail> {
     typeof data.id !== 'string' ||
     typeof data.location !== 'string' ||
     (data.viewerRole != null &&
-      !['admin', 'leader', 'participant'].includes(data.viewerRole)) ||
+      !['admin', 'leader', 'helper', 'participant'].includes(
+        data.viewerRole,
+      )) ||
     (data.viewerPermissions !== undefined &&
       (!Array.isArray(data.viewerPermissions) ||
         !data.viewerPermissions.every(

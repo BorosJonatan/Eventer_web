@@ -1,8 +1,6 @@
-export type WorkgroupPerson = {
-  id: string;
-  name: string;
-  role: 'admin' | 'leader' | 'helper';
-};
+import type { EventTeamMember } from '../team/types.ts';
+
+export type WorkgroupPerson = EventTeamMember;
 
 export type Workgroup = {
   id: string;

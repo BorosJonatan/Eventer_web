@@ -8,15 +8,18 @@ const dateFormatter = new Intl.DateTimeFormat('hu-HU', {
   timeZone: 'Europe/Budapest',
 });
 
+type CardBadge = {
+  label: string;
+  tone?: ComponentProps<typeof StatusBadge>['tone'];
+};
+
 type EventCardProps = {
   name: string;
   date: string; // ISO date or date-time
   location: string;
   cover?: { src: string; alt?: string };
-  status?: {
-    label: string;
-    tone?: ComponentProps<typeof StatusBadge>['tone'];
-  };
+  status?: CardBadge;
+  roleBadge?: CardBadge & { id: string };
 };
 
 export function EventCard({
@@ -25,6 +28,7 @@ export function EventCard({
   location,
   cover,
   status,
+  roleBadge,
 }: EventCardProps) {
   return (
     <article className={cover ? 'h-full' : undefined}>
@@ -53,9 +57,16 @@ export function EventCard({
             </p>
             <p className="text-sm text-muted break-words">{location}</p>
           </div>
-          {status && (
-            <div className="mt-auto">
-              <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+          {(roleBadge || status) && (
+            <div className="mt-auto flex flex-wrap items-center gap-2">
+              {roleBadge && (
+                <StatusBadge id={roleBadge.id} tone={roleBadge.tone}>
+                  {roleBadge.label}
+                </StatusBadge>
+              )}
+              {status && (
+                <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+              )}
             </div>
           )}
         </div>

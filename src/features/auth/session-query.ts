@@ -1,6 +1,11 @@
-import { queryOptions, useQuery } from '@tanstack/react-query';
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
-import { getCurrentAccount } from './api';
+import { getCurrentAccount, signOut } from './api';
 
 export const sessionQuery = queryOptions({
   queryKey: ['session', 'account'],
@@ -10,4 +15,15 @@ export const sessionQuery = queryOptions({
 
 export function useCurrentAccount() {
   return useQuery(sessionQuery);
+}
+
+export function useSignOut() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: signOut,
+    onSuccess: async () => {
+      await client.cancelQueries({ queryKey: sessionQuery.queryKey });
+      client.setQueryData(sessionQuery.queryKey, null);
+    },
+  });
 }

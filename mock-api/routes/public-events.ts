@@ -18,7 +18,12 @@ import type {
   WorkgroupPerson,
 } from '../../src/features/events/workgroups/types.ts';
 import { isCalendarDate } from '../calendar-date.ts';
-import { publicEvents, type MockPublicEvent } from '../data/public-events.ts';
+import {
+  getStarterEventDetails,
+  publicEvents,
+  type MockPublicEvent,
+} from '../data/public-events.ts';
+import { getTeamRole } from '../event-team.ts';
 import {
   isSameOrigin,
   sendAuthenticationRequired,
@@ -26,6 +31,10 @@ import {
 } from '../middleware/auth.ts';
 import { readEventForm, type EventFormImage } from '../read-event-form.ts';
 import { sendMockJson } from '../send-json.ts';
+import {
+  eventInvitationsMiddleware,
+  type StoredInvitation,
+} from './event-invitations.ts';
 import { workgroupsMiddleware } from './workgroups.ts';
 
 export type StoredEvent = {
@@ -35,8 +44,21 @@ export type StoredEvent = {
   helpers?: readonly Pick<WorkgroupPerson, 'id' | 'name'>[];
   workgroups?: Workgroup[];
   participants: Set<string>;
+  invitations?: StoredInvitation[];
   cover?: { bytes: Buffer; type: string };
 };
+
+type DemoTeam = Pick<StoredEvent, 'leaderIds' | 'helpers'>;
+type NewEventDetails = Pick<
+  MockPublicEvent,
+  | 'name'
+  | 'description'
+  | 'location'
+  | 'startsAt'
+  | 'endsAt'
+  | 'capacity'
+  | 'coverImageUrl'
+>;
 
 const dateInBudapest = new Intl.DateTimeFormat('sv-SE', {
   year: 'numeric',
@@ -70,6 +92,7 @@ function getEventStatus(event: MockPublicEvent, now: number) {
 function listEvents(
   records: Iterable<StoredEvent>,
   params: URLSearchParams,
+  accountId?: string,
   includePast = false,
 ): EventList | undefined {
   const query = params.get('q');
@@ -91,8 +114,8 @@ function listEvents(
 
   const search = normalizeSearch(query ?? '');
   const now = Date.now();
-  const matches = Array.from(records, ({ event }) => event)
-    .filter((event) => {
+  const matches = Array.from(records)
+    .filter(({ event }) => {
       if (
         !includePast &&
         !search &&
@@ -110,13 +133,16 @@ function listEvents(
         )
       );
     })
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    .sort((a, b) => a.event.startsAt.localeCompare(b.event.startsAt));
 
   const offset =
-    cursor === null ? 0 : matches.findIndex((event) => event.id === cursor) + 1;
+    cursor === null
+      ? 0
+      : matches.findIndex(({ event }) => event.id === cursor) + 1;
   if (cursor !== null && offset === 0) return;
 
-  const items = matches.slice(offset, offset + limit).map((event) => {
+  const items = matches.slice(offset, offset + limit).map((record) => {
+    const { event } = record;
     const { id, name, startsAt, endsAt, location, pricing, coverImageUrl } =
       event;
     return {
@@ -128,6 +154,7 @@ function listEvents(
       status: getEventStatus(event, now),
       pricing,
       coverImageUrl,
+      ...(accountId && { viewerRole: getViewerRole(record, accountId) }),
     };
   });
   return {
@@ -145,8 +172,8 @@ function getViewerRole(
   accountId?: string,
 ): EventViewerRole | null {
   if (!accountId) return null;
-  if (record.ownerId === accountId) return 'admin';
-  if (record.leaderIds?.has(accountId)) return 'leader';
+  const teamRole = getTeamRole(record, accountId);
+  if (teamRole) return teamRole;
   return record.participants.has(accountId) ? 'participant' : null;
 }
 
@@ -154,6 +181,7 @@ const leaderPermissions = [
   eventPermissions.viewSettings,
   eventPermissions.editSettings,
   eventPermissions.manageWorkgroups,
+  eventPermissions.manageTeam,
 ] as const;
 
 function getEventPermissions(
@@ -243,15 +271,53 @@ export function publicEventsMock(
   })),
   {
     getAccountName,
+    getAccountById,
+    getAccountByEmail,
     demoTeam,
   }: {
     getAccountName?: (accountId: string) => string | undefined;
-    demoTeam?: Pick<StoredEvent, 'leaderIds' | 'helpers'>;
+    getAccountById?: (
+      accountId: string,
+    ) => { id: string; email: string } | undefined;
+    getAccountByEmail?: (
+      email: string,
+    ) => { id: string; email: string } | undefined;
+    demoTeam?: DemoTeam;
   } = {},
-): Plugin {
+) {
   const events = new Map<string, StoredEvent>(
     initialEvents.map((record) => [record.event.id, record]),
   );
+
+  function saveOwnedEvent(
+    id: string,
+    ownerId: string,
+    details: NewEventDetails,
+    team: DemoTeam | undefined,
+    cover?: StoredEvent['cover'],
+  ) {
+    events.set(id, {
+      event: {
+        ...details,
+        id,
+        status: 'published',
+        pricing: 'unconfigured',
+        registration: {
+          opensAt: new Date().toISOString(),
+          deadlineAt: details.startsAt,
+        },
+        seminarsEnabled: false,
+      },
+      ownerId,
+      ...team,
+      participants: new Set(),
+      cover,
+    });
+  }
+
+  function createStarterEvent(ownerId: string, team: DemoTeam) {
+    saveOwnedEvent(randomUUID(), ownerId, getStarterEventDetails(), team);
+  }
 
   async function handleCreateEvent(
     request: IncomingMessage,
@@ -277,25 +343,13 @@ export function publicEventsMock(
     const account = getSessionAccount(request);
     if (!account) return sendAuthenticationRequired(response);
 
-    const event: MockPublicEvent = {
-      ...details,
+    saveOwnedEvent(
       id,
-      status: 'published',
-      pricing: 'unconfigured',
-      coverImageUrl,
-      registration: {
-        opensAt: new Date().toISOString(),
-        deadlineAt: details.startsAt,
-      },
-      seminarsEnabled: false,
-    };
-    events.set(id, {
-      event,
-      ownerId: account.id,
-      ...demoTeam,
-      participants: new Set(),
+      account.id,
+      { ...details, coverImageUrl },
+      demoTeam,
       cover,
-    });
+    );
     response.setHeader('Location', `/events/${id}`);
     return sendMockJson(response, 201, { id });
   }
@@ -363,6 +417,19 @@ export function publicEventsMock(
     middlewares: Connect.Server;
   }) {
     server.middlewares.use(
+      eventInvitationsMiddleware({
+        events,
+        getSessionAccount,
+        getAccountName: (id) => getAccountName?.(id),
+        getAccountById,
+        getAccountByEmail,
+        canManage: (record, accountId) =>
+          getEventPermissions(record, accountId).includes(
+            eventPermissions.manageTeam,
+          ),
+      }),
+    );
+    server.middlewares.use(
       workgroupsMiddleware({
         events,
         getSessionAccount,
@@ -383,9 +450,9 @@ export function publicEventsMock(
         (url.pathname === '/events' || url.pathname === '/users/me/events')
       ) {
         const personal = url.pathname === '/users/me/events';
+        const account = getSessionAccount(request);
         let records: Iterable<StoredEvent> = events.values();
         if (personal) {
-          const account = getSessionAccount(request);
           if (!account) return sendAuthenticationRequired(response);
           const role = url.searchParams.get('role');
           if (role !== 'admin' && role !== 'participant') {
@@ -398,7 +465,12 @@ export function publicEventsMock(
             (record) => getViewerRole(record, account.id) === role,
           );
         }
-        const list = listEvents(records, url.searchParams, personal);
+        const list = listEvents(
+          records,
+          url.searchParams,
+          account?.id,
+          personal,
+        );
         return sendMockJson(
           response,
           list ? 200 : 400,
@@ -472,7 +544,7 @@ export function publicEventsMock(
         }
 
         const detail = getEventDetail(record, account.id);
-        if (detail.viewerRole === 'admin' || detail.viewerRole === 'leader') {
+        if (getTeamRole(record, account.id)) {
           return sendMockJson(response, 403, {
             code: 'organizer',
             message: 'A szervező nem jelentkezhet résztvevőként.',
@@ -533,9 +605,11 @@ export function publicEventsMock(
     });
   }
 
-  return {
+  const plugin: Plugin = {
     name: 'eventer-public-events-mock',
     configureServer: install,
     configurePreviewServer: install,
   };
+
+  return { plugin, createStarterEvent };
 }

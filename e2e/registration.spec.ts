@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
+import type { EventWorkgroups } from '../src/features/events/workgroups/types';
+
 const username = 'kovacs.anna';
 const password = ' próba jelszó ';
 const birthDate = '2000-02-29';
@@ -50,6 +52,60 @@ test('A helyi regisztráció létrejön, és a foglalt e-mail-cím külön hibá
     'aria-invalid',
     'true',
   );
+});
+
+test('A mock regisztráció egy saját mintaeseményt ad teljes tesztcsapattal', async ({
+  request,
+}) => {
+  const origin = 'http://localhost:5173';
+  const email = `starter-event-${randomUUID()}@example.com`;
+  const data = { username, email, password, birthDate };
+  const register = () => request.post(`${origin}/auth/signin`, { data });
+  const login = () =>
+    request.post(`${origin}/auth/login`, {
+      data: { email, password },
+      headers: { Origin: origin, 'X-Eventer-Session': 'cookie' },
+    });
+  const ownedEvents = () => request.get(`${origin}/users/me/events?role=admin`);
+
+  const registration = await register();
+  expect(registration.status()).toBe(201);
+  const account = await registration.json();
+  expect((await login()).status()).toBe(201);
+
+  const owned = await ownedEvents();
+  expect(owned.status()).toBe(200);
+  const { items } = await owned.json();
+  expect(items).toEqual([expect.objectContaining({ name: 'Mintaesemény' })]);
+
+  const eventUrl = `${origin}/events/${items[0].id}`;
+  const event = await request.get(eventUrl);
+  expect(event.status()).toBe(200);
+  expect(await event.json()).toMatchObject({ viewerRole: 'admin' });
+
+  const workgroups = await request.get(`${eventUrl}/groups`);
+  expect(workgroups.status()).toBe(200);
+  const { people }: EventWorkgroups = await workgroups.json();
+  expect(people).toHaveLength(7);
+  expect(people).toContainEqual({
+    id: account.id,
+    name: username,
+    role: 'admin',
+  });
+  expect(people.map(({ role }) => role).sort()).toEqual([
+    'admin',
+    'helper',
+    'helper',
+    'helper',
+    'helper',
+    'leader',
+    'leader',
+  ]);
+
+  expect((await register()).status()).toBe(409);
+  expect((await login()).status()).toBe(201);
+  const ownedAfterLogin = await ownedEvents();
+  expect((await ownedAfterLogin.json()).items).toEqual(items);
 });
 
 test('Hálózati hiba után a megadott adatokkal újra lehet próbálni', async ({

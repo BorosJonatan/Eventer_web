@@ -8,6 +8,7 @@ import { StatusBadge } from '../../components/ui/StatusBadge';
 import { sessionQuery } from '../auth/session-query';
 import { changeRegistration, SessionExpiredError } from './api';
 import { eventDetailQuery } from './event-query';
+import { getEventRoleBadge } from './event-role-badge';
 import type { EventPublic } from './types';
 
 export function RegistrationActions({
@@ -20,8 +21,11 @@ export function RegistrationActions({
   const { pathname, state } = useLocation();
   const client = useQueryClient();
   const participant = event.viewerRole === 'participant';
+  const roleBadge = getEventRoleBadge(event.viewerRole);
   const organizer =
-    event.viewerRole === 'admin' || event.viewerRole === 'leader';
+    event.viewerRole === 'admin' ||
+    event.viewerRole === 'leader' ||
+    event.viewerRole === 'helper';
   const action = participant ? 'withdraw' : 'join';
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -41,9 +45,12 @@ export function RegistrationActions({
       await client.invalidateQueries({ queryKey: ['public-event', event.id] });
     },
     onSettled: () =>
-      client.invalidateQueries({
-        queryKey: ['personal-events', accountId, 'participant'],
-      }),
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['public-events', accountId] }),
+        client.invalidateQueries({
+          queryKey: ['personal-events', accountId, 'participant'],
+        }),
+      ]),
   });
   const open =
     event.status === 'published' && event.registration?.phase === 'open';
@@ -51,9 +58,9 @@ export function RegistrationActions({
 
   return (
     <div className="mt-4 grid justify-items-start gap-3">
-      {event.viewerRole === 'admin' && <StatusBadge>Admin</StatusBadge>}
-      {event.viewerRole === 'leader' && <StatusBadge>Vezető</StatusBadge>}
-      {participant && <StatusBadge tone="success">Jelentkeztél</StatusBadge>}
+      {roleBadge && (
+        <StatusBadge tone={roleBadge.tone}>{roleBadge.label}</StatusBadge>
+      )}
       {canAct &&
         (accountId ? (
           <>

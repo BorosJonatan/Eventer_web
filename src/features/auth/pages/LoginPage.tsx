@@ -11,8 +11,8 @@ import {
   isEventPagePath,
   personalLists,
 } from '../../events/routes';
-import { signIn, signOut, type LoginError } from '../api';
-import { sessionQuery, useCurrentAccount } from '../session-query';
+import { signIn, type LoginError } from '../api';
+import { sessionQuery, useCurrentAccount, useSignOut } from '../session-query';
 
 const loginErrors = {
   invalid_credentials: 'Hibás e-mail-cím vagy jelszó.',
@@ -25,6 +25,7 @@ export function LoginPage() {
   const { state } = useLocation();
   const queryClient = useQueryClient();
   const { data: account, isPending } = useCurrentAccount();
+  const logout = useSignOut();
   const [feedback, setFeedback] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const requestInFlight = useRef(false);
@@ -68,25 +69,6 @@ export function LoginPage() {
     }
   }
 
-  async function handleSignOut() {
-    if (requestInFlight.current) return;
-
-    requestInFlight.current = true;
-    setIsSubmitting(true);
-    setFeedback('');
-
-    try {
-      await signOut();
-      await queryClient.cancelQueries({ queryKey: sessionQuery.queryKey });
-      queryClient.setQueryData(sessionQuery.queryKey, null);
-    } catch {
-      setFeedback('A kijelentkezést nem sikerült megerősíteni. Próbáld újra.');
-    } finally {
-      requestInFlight.current = false;
-      setIsSubmitting(false);
-    }
-  }
-
   const returnTo = state?.returnTo;
   if (
     account &&
@@ -123,7 +105,8 @@ export function LoginPage() {
             </p>
             <p className="wrap-anywhere text-muted">{account.email}</p>
             <Alert tone="error" className="mt-3">
-              {feedback}
+              {logout.isError &&
+                'A kijelentkezést nem sikerült megerősíteni. Próbáld újra.'}
             </Alert>
             <div className="mt-6 flex flex-wrap gap-3">
               <Link to="/" className="btn-primary">
@@ -131,10 +114,12 @@ export function LoginPage() {
               </Link>
               <Button
                 variant="secondary"
-                onClick={handleSignOut}
-                disabled={isSubmitting}
+                onClick={() => logout.mutate()}
+                disabled={logout.isPending}
               >
-                {isSubmitting ? 'Kijelentkezés folyamatban…' : 'Kijelentkezés'}
+                {logout.isPending
+                  ? 'Kijelentkezés folyamatban…'
+                  : 'Kijelentkezés'}
               </Button>
             </div>
           </>

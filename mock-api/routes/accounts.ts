@@ -90,14 +90,22 @@ function readSessionId(request: IncomingMessage) {
   return cookie?.trim().slice(prefix.length);
 }
 
-export function accountsMock() {
+export function accountsMock(onRegistration?: (accountId: string) => void) {
   const accountsByEmail = new Map<string, RegisteredAccount>();
   const sessions = new Map<string, MockSession>();
 
-  function getAccountName(accountId: string) {
+  function getAccountById(accountId: string) {
     for (const { account } of accountsByEmail.values()) {
-      if (account.id === accountId) return account.username;
+      if (account.id === accountId) return account;
     }
+  }
+
+  function getAccountName(accountId: string) {
+    return getAccountById(accountId)?.username;
+  }
+
+  function getAccountByEmail(email: string) {
+    return accountsByEmail.get(email.trim().toLowerCase())?.account;
   }
 
   function getSessionAccount(request: IncomingMessage) {
@@ -114,18 +122,22 @@ export function accountsMock() {
 
   async function registerAccount(
     data: NonNullable<ReturnType<typeof parseRegistration>>,
-    isCancelled?: () => boolean,
+    options?: {
+      isCancelled: () => boolean;
+      onCreated?: (accountId: string) => void;
+    },
   ) {
     const salt = randomBytes(16);
     const passwordHash = await derivePassword(data.password, salt);
     const emailKey = data.email.toLowerCase();
-    if (isCancelled?.() || accountsByEmail.has(emailKey)) return;
+    if (options?.isCancelled() || accountsByEmail.has(emailKey)) return;
 
     const account = {
       id: randomUUID(),
       username: data.username,
       email: data.email,
     };
+    options?.onCreated?.(account.id);
     accountsByEmail.set(emailKey, {
       account,
       birthDate: data.birthDate,
@@ -148,7 +160,10 @@ export function accountsMock() {
       });
     }
 
-    const account = await registerAccount(data, () => response.destroyed);
+    const account = await registerAccount(data, {
+      isCancelled: () => response.destroyed,
+      onCreated: onRegistration,
+    });
     if (response.destroyed) return;
     if (!account) {
       return sendMockJson(response, 409, {
@@ -250,5 +265,12 @@ export function accountsMock() {
     configurePreviewServer: install,
   };
 
-  return { plugin, getSessionAccount, getAccountName, registerAccount };
+  return {
+    plugin,
+    getSessionAccount,
+    getAccountName,
+    getAccountById,
+    getAccountByEmail,
+    registerAccount,
+  };
 }
